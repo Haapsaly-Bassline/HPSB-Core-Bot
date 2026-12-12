@@ -114,7 +114,8 @@ instead of cryptic errors.
   The base `lavalink:4` image ships Python 3.10, but current yt-dlp and
   `yt-dlp-ejs` require Python ≥ 3.11 — the Dockerfile therefore installs a
   standalone Python 3.12 via `uv`. Don't replace that with `pip3 install`
-  into the system Python.
+  into the system Python. Verified 2026-12-12: Python 3.12.16,
+  yt-dlp 2026.12.06, yt-dlp-ejs 0.9.0, bgutil plugin 2.0.2.
 - **Keep yt-dlp stdout clean**: LavaSrc starts yt-dlp with
   `redirectErrorStream(true)` and parses stdout as strict JSON, so one Python
   warning corrupts every load (`Unrecognized token 'Deprecated'`). The image
