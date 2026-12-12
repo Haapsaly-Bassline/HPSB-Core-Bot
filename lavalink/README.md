@@ -1,16 +1,25 @@
-# Lavalink — host PC setup (Jockie-level music)
+# Lavalink — setup notes
 
-Why: Jockie runs on Java + Lavalink (their public repos are Java infra, including
-a conscrypt TLS fork — they fight detection at the TLS layer). Repeating their
-TLS patches in Node is unrealistic, but offloading audio to Lavalink is not:
-all fetching/transcoding lives in the Java process, the bot only controls it.
+Production runs Lavalink in Docker on the server; see **`docker/README.md`**
+for the supported deployment. This page covers the bare-metal Windows
+fallback and the plugin/POT details shared by both.
+
+Why Lavalink: Jockie runs on Java + Lavalink (their public repos are Java
+infra, including a conscrypt TLS fork — they fight detection at the TLS
+layer). Repeating their TLS patches in Node is unrealistic, but offloading
+audio to Lavalink is not: all fetching/transcoding lives in the Java process,
+the bot only controls it.
 
 ## Requirements (Windows host PC)
+
 - Java 17+: https://adoptium.net/ → Temurin 17 JRE `.msi` installer
   (check: `java -version` in a fresh PowerShell window)
 - Node.js 20+ for the bot itself
+- Python 3.11+ for current yt-dlp (the Docker image uses its own Python 3.12)
+- Deno (yt-dlp JS runtime for current YouTube challenges)
 
-## Setup (Windows)
+## Setup (Windows, bare metal)
+
 1. Download `Lavalink.jar` into this folder:
    https://github.com/lavalink-devs/Lavalink/releases (take v4, the `Lavalink.jar` file)
 2. Copy the template and fill secrets (this file is gitignored and never committed):
@@ -20,7 +29,10 @@ all fetching/transcoding lives in the Java process, the bot only controls it.
    - set `lavalink.server.password` and mirror it into the bot `.env` (`LAVALINK_PASSWORD`);
    - paste tokens as needed (see matrix below): YouTube OAuth `refreshToken`,
      LavaSrc `arl` / `masterDecryptionKey` / store tokens, Spotify keys;
-   - check plugin versions against their GitHub releases.
+   - check plugin versions against their GitHub releases;
+   - set `lavasrc.sources.ytdlp.path` to your `yt-dlp.exe` and point the two
+     `--extractor-args youtubepot-bgutilhttp:base_url=...` values at your POT
+     provider (see below).
 3. First manual run for verification (PowerShell inside `lavalink\`):
    ```powershell
    java "-Djava.net.preferIPv4Stack=true" -jar Lavalink.jar
@@ -38,7 +50,8 @@ all fetching/transcoding lives in the Java process, the bot only controls it.
 5. Bot `.env`: `MUSIC_ENGINE=lavalink`, `LAVALINK_HOST=127.0.0.1`,
    `LAVALINK_PORT=2333`, `LAVALINK_PASSWORD=...` (same as step 2).
    Moving Lavalink to a Docker server instead? See `docker/README.md`
-   (same node/versions/cookies, only `LAVALINK_HOST` changes in bot `.env`).
+   (same node/plugins, POT sidecar instead of cookies; only `LAVALINK_HOST`
+   changes in bot `.env`).
 
 `preferIPv4Stack`: some ISPs have hanging IPv6 (timeout instead of refusal) and,
 unlike Node, Java has no Happy Eyeballs — without the flag, occasional requests
@@ -46,8 +59,10 @@ unlike Node, Java has no Happy Eyeballs — without the flag, occasional request
 
 ## Plugins (`plugins/`, jars are gitignored)
 
-- `youtube-plugin-1.18.2.jar`, `lavasrc-plugin-4.8.3.jar` — pinned in
-  `application.yml` (`lavalink.plugins`); Lavalink re-downloads them if missing.
+- `youtube-plugin-1.18.2.jar` — YouTube search/metadata only; direct links are
+  deliberately left to LavaSrc's ytdlp source (`allowDirectVideoIds: false`).
+- `lavasrc-plugin-4.8.3.jar` — Spotify/Apple/Deezer/Tidal/Qobuz plus the
+  `ytdlp` source that resolves YouTube URLs and `ytsearch:` playback.
 - `soundy-plugin-1.1.0.jar` — **must be copied by hand** (not on a Maven repo).
   SoundCloud removed progressive MP3/Opus transcodings on 2025-12-31 and only
   serves AAC in fragmented-MP4 HLS, which upstream lavaplayer's SoundCloud
@@ -69,13 +84,38 @@ unlike Node, Java has no Happy Eyeballs — without the flag, occasional request
   Verified 2026-11-01 on Lavalink 4.2.2 / lavaplayer 2.2.6: `scsearch:` and
   `soundcloud.com` links resolve, AAC HLS decodes, seeks work.
 
+### yt-dlp + POT (YouTube, cookie-free)
+
+YouTube playback through LavaSrc shells out to `yt-dlp` at load and playback
+time. Current YouTube requires a PO token, so:
+
+1. Install current `yt-dlp` (2026.12+ needs Python ≥ 3.11) and
+   `yt-dlp-ejs` into its Python environment; install a JS runtime (Deno).
+2. Run the bgutil POT provider. In Docker it is the `pot` service
+   (`http://pot:4416`); on bare metal run the same image on port 4416:
+   ```powershell
+   docker run -d --name hpsb-pot -p 127.0.0.1:4416:4416 `
+     --restart unless-stopped brainicism/bgutil-ytdlp-pot-provider:latest
+   ```
+   and use `base_url=http://127.0.0.1:4416` in both yt-dlp arg lists.
+3. Install the `bgutil-ytdlp-pot-provider` pip plugin into the same Python
+   environment as yt-dlp, otherwise the `youtubepot-bgutilhttp` extractor
+   arguments are ignored.
+
+`yt-dlp` prints warnings on stderr, and LavaSrc merges stderr into stdout
+before parsing JSON. The Docker image ships a wrapper that drops stderr and
+prints pure JSON; for a bare-metal install either use Python 3.11+ with
+`PYTHONWARNINGS=ignore` or wrap `yt-dlp` the same way and keep a
+`yt-dlp-real` binary for debugging.
+
 ## What you get
+
 - All providers from one place (YouTube/Spotify/Apple/Deezer/SoundCloud/Bandcamp/HTTP)
 - Spotify via ISRC — exact matches instead of lookalikes
 - Playlists, `ytsearch:`/`scsearch:` search, queue and filters — like Jockie
 - The bot survives Lavalink restarts (reconnects), audio doesn't depend on the bot's network
 
-## Source matrix (live-tested 2026-10-04)
+## Source matrix
 
 The bot runs EXCLUSIVELY on Lavalink (legacy engine removed from code).
 
@@ -87,15 +127,21 @@ The bot runs EXCLUSIVELY on Lavalink (legacy engine removed from code).
 | Spotify (links + `spsearch:`) | ❌ off | needs Premium on the Spotify app owner; keys stay in the block for later |
 | Deezer | ⏳ waits for tokens | `arl` (deezer.com cookie) + `masterDecryptionKey`; unlocks direct audio + Spotify mirror without YouTube |
 | Apple Music / Tidal / Qobuz | ⏳ wait for tokens | blocks are pre-wired in yml, flip `sources.*: true` after pasting the token |
-| YouTube | ⚠️ partial | Search/metadata — plugin. Direct links — ytdlp with burner cookies (`cookies.txt`, local only, gitignored). Unrestricted videos play from text search; login-required ones only via links through ytdlp. Full return — OAuth already on (TV client). |
+| YouTube | ✅ search + links | search/metadata — youtube-plugin; direct links and playback — LavaSrc `ytdlp` + bgutil POT sidecar (no cookies). Requires the `pot` service and the extractor args in `application.yml`. |
 | Yandex / VK | ❌ removed | owner decision |
 | Audiomack | ❌ unavailable | not covered by this stack (LavaSrc ytdlp source is YouTube-only); only direct mp3 links work |
 
 Token guides: https://github.com/topi314/LavaSrc#configuration
 (Spotify / Apple Music / Deezer / Tidal / Qobuz sections).
 
-## YouTube cookies (burner account)
+## YouTube cookies (fallback only)
+
+The normal setup needs **no cookies**. Keep this only for the day POT stops
+being enough and the server IP is flagged:
+
 1. Log into a **burner** Google account (NOT the main one) in Chrome/Edge.
 2. Install the **Get cookies.txt LOCALLY** extension, open `youtube.com`, Export.
 3. Save as `cookies.txt` next to `application.yml` (gitignored, never commit — it is a live session).
-4. Cookies expire every few weeks — re-export when YouTube links start failing.
+4. Mount it into the container and add `--cookies /opt/Lavalink/cookies.txt`
+   to both `customLoadArgs` and `customPlaybackArgs`.
+5. Cookies expire every few weeks — re-export when YouTube links start failing.

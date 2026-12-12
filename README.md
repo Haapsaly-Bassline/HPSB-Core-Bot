@@ -173,7 +173,9 @@ progress edits during long restores:
 
 ## Requirements
 
-- Node.js 20+, Java 17+ (for Lavalink), a Discord app with bot token.
+- Node.js 20+, a Discord app with bot token.
+- Lavalink: Docker (production, see `lavalink/docker/README.md`) or Java 17+
+  for a bare-metal install.
 - Dev Portal → Bot: enable **Server Members Intent**, **Message Content Intent**,
   **Presence Intent** (online/offline counters), **Guild Moderation** (ban events).
 - Bot permissions: Administrator (or Manage Channels/Threads, Timeout Members,
@@ -185,19 +187,25 @@ progress edits during long restores:
 1. `cp .env.example .env` and fill it (Discord token, guild/channel/role IDs).
    Every variable is typed (`string/secret/snowflake-id/boolean/integer/list/map/
    url/template`) - see the header of `.env.example`; same structure in `src/config.js`.
-2. Lavalink (see `lavalink/README.md` for details):
-   - download `Lavalink.jar` v4 into `lavalink/`;
-   - `cp lavalink/application.example.yml lavalink/application.yml` and fill passwords/tokens;
+2. Lavalink (see `lavalink/README.md` and `lavalink/docker/README.md`):
+   - production: copy `lavalink/application.example.yml` to
+     `lavalink/docker/application.yml`, fill passwords/tokens, put the plugin
+     jars in `lavalink/docker/plugins/`, then `docker compose up -d --build`;
+   - bare metal: download `Lavalink.jar` v4 into `lavalink/`, copy the same
+     template to `lavalink/application.yml`, fill it, and run the jar;
    - keep `LAVALINK_PASSWORD` in sync between `application.yml` and bot `.env`;
-   - SoundCloud: install the `soundy` plugin and keep the built-in source off
-     (`soundcloud: false`, `soundcloudSearchEnabled: false`) - the built-in
-     reader cannot parse SoundCloud's current AAC HLS;
-   - YouTube: the live Docker node uses the bgutil POT sidecar (`pot` service in
-     `lavalink/docker/docker-compose.yml`); no cookies are mounted there.
+   - SoundCloud: install the local `soundy` jar (not on Maven) and keep the
+     built-in source off (`soundcloud: false`, `soundcloudSearchEnabled: false`);
+   - YouTube: use the bgutil POT sidecar (`pot` service in
+     `lavalink/docker/docker-compose.yml`) with no cookies.
 3. `npm install` (if it complains about install-scripts: approve `opencode` + `ffmpeg-static`, then `npm rebuild`).
 4. `node src/deploy-commands.js` - guild slash commands (also wipes stale globals;
    `wipe` = clean slate).
-5. Start Lavalink: `java "-Djava.net.preferIPv4Stack=true" -jar Lavalink.jar` (quotes matter on PowerShell), wait for `ready to accept connections`.
+5. Start Lavalink:
+   - Docker: `cd lavalink/docker && docker compose up -d --build`;
+   - bare metal: `java "-Djava.net.preferIPv4Stack=true" -jar Lavalink.jar`
+     (quotes matter on PowerShell).
+   Wait for `ready to accept connections`.
 6. `npm start` (background: PM2 / scheduler; logs in `data/bot.log`).
 7. If the machine route to Discord flaps (IPv6/WARP): `index.js` and
    `deploy-commands.js` force `ipv4first`; login failures distinguish
@@ -239,5 +247,6 @@ the Publisher pipeline with mocked Discord. Real APIs are never touched.
 ## Secrets discipline
 
 Never committed (all gitignored): `.env`, `lavalink/application.yml`,
-`lavalink/cookies.txt`, `lavalink/*.jar`, `data/*.json`. Templates are committed
-instead. After every `git pull`, re-fill local secrets and restart Lavalink + bot.
+`lavalink/docker/application.yml`, `lavalink/cookies.txt` (fallback only),
+`lavalink/*.jar`, `data/*.json`. Templates are committed instead. After every
+`git pull`, re-fill local secrets and restart Lavalink + bot.
