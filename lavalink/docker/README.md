@@ -27,10 +27,13 @@ become container paths, and the POT URL must use the compose service name
 (everything else stays byte-identical, passwords/tokens/OAuth untouched):
 
 ```yaml
-# lavasrc.sources.ytdlp:
-path: "/usr/local/bin/yt-dlp"
-customLoadArgs: [..., "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
-customPlaybackArgs: [..., "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
+plugins:
+  lavasrc:
+    sources:
+      ytdlp:
+        path: "/usr/local/bin/yt-dlp"
+        customLoadArgs: ["-q", "--no-warnings", "--flat-playlist", "--skip-download", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
+        customPlaybackArgs: ["-q", "--no-warnings", "-f", "bestaudio", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
 ```
 
 Keep `lavalink.server.sources.soundcloud: false` and
