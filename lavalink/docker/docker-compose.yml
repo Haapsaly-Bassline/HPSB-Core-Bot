@@ -1,12 +1,13 @@
 # HPSB Lavalink on a Docker server.
-# Bring-up: copy application.yml + cookies.txt next to this file (see README),
+# Bring-up: copy application.yml + plugins/ next to this file (see README),
 # then:  docker compose up -d --build
 # Logs:   docker compose logs -f
-# Update yt-dlp Codecs/plugins: docker compose build --no-cache && docker compose up -d
+# Update yt-dlp/plugins: docker compose build --no-cache && docker compose up -d
+# Update POT image:       docker compose pull pot && docker compose up -d pot
 services:
   # PO-token minter for yt-dlp (bgutil). Official prebuilt image, internal
-  # network only (no published ports). Rebuilt/pulled fresh together with
-  # lavalink so plugin and server versions stay matched.
+  # network only (no published ports). Pull updates independently with
+  # `docker compose pull pot`; Lavalink reaches it at http://pot:4416.
   pot:
     image: brainicism/bgutil-ytdlp-pot-provider:latest
     container_name: hpsb-pot

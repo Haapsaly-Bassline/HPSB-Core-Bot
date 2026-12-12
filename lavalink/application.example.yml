@@ -1,9 +1,9 @@
-# Lavalink for HPSB Core Bot — runs on host PC.
+# Lavalink for HPSB — template. Production runs in Docker (see docker/README.md);
+# the same config works for a bare-metal Windows install (see README.md).
 # Bot runs exclusively on Lavalink (MUSIC_ENGINE=lavalink in bot .env).
-# On host PC: Java 17+ -> java -jar Lavalink.jar -> MUSIC_ENGINE=lavalink
 #
 # Get fresh Lavalink.jar (v4): https://github.com/lavalink-devs/Lavalink/releases
-# Versions below verified 2026-09-25, check against releases before running:
+# Versions below verified 2026-12-12, check against releases before running:
 #   YouTube plugin: https://github.com/lavalink-devs/youtube-source/releases
 #   LavaSrc:        https://github.com/topi314/LavaSrc/releases (Spotify/Apple/Deezer via API keys)
 
@@ -19,8 +19,9 @@ lavalink:
       youtube: false                # MUST be false: built-in source is deprecated and intercepts
                                     # ytsearch: from plugin (400 from YouTube). Plugin is below, separate.
       bandcamp: true
-      # Built-in SoundCloud source broke after a 2026 streaming-URL change; use Soundy below.
-      soundcloud: false
+      soundcloud: false            # Built-in reader can't parse SoundCloud's AAC HLS
+                                   # ("Did not detect any supported formats"). Soundy below
+                                   # handles scsearch: and soundcloud.com URLs instead.
       twitch: false
       vimeo: false                      # OFF 2026-10-04: not working (source dead)
       nico: false
@@ -35,19 +36,16 @@ lavalink:
     useChronicle: true                 # requires Java 17+ (chronicle bytebuffer off-heap)
     youtubePlaylistLoadLimit: 6
     playerUpdateInterval: 5
-    youtubeSearchEnabled: true               # TEST 2026-10-04: trying to restore YouTube
+    youtubeSearchEnabled: true               # handled by youtube-plugin (built-in youtube source is off)
+    soundcloudSearchEnabled: false           # built-in SC source is off; soundy handles scsearch:
     httpSearchEnabled: false
     localSearchEnabled: false
   plugins:
-    # YouTube via official plugin (more stable than built-in source).
-    # DISABLED: home IP flagged by YouTube as bot. Return only via OAuth
-    # (burner account!) — see commented block below.
+    # YouTube search/metadata. Direct links are intentionally NOT handled by
+    # this plugin (allowDirect* false below) — LavaSrc's ytdlp source resolves
+    # them with PO tokens from the bgutil sidecar. OAuth below is a fallback
+    # for search if the plugin gets bot-checked.
     - dependency: "dev.lavalink.youtube:youtube-plugin:1.18.2"
-      repository: "https://maven.lavalink.dev/releases"
-      snapshot: false
-    # SoundCloud replacement: community fix for the current built-in source failure.
-    # Upstream issue reports Soundy 1.1.0 working as of 2026-10-18; verify on this host after restart.
-    - dependency: "com.waris4ly.soundy:plugin:1.1.0"
       repository: "https://maven.lavalink.dev/releases"
       snapshot: false
     # Other music integrations via LavaSrc (Spotify / Apple / Deezer / Tidal / Qobuz ...).
@@ -61,11 +59,15 @@ lavalink:
 
 plugins:
   soundy:
+    # SoundCloud via soundy (AAC/fMP4 HLS; MIT). Jar is LOCAL-ONLY and must be
+    # copied by hand (gitignored): lavalink/plugins/soundy-plugin-1.1.0.jar
+    # Build: git clone https://github.com/lowkwrs/soundy && gradlew :plugin:jar
+    # Keep soundcloud: false above -- the built-in reader would win scsearch:/URLs.
     enabled: true
   youtube:
-    # SCHEMA 2026-10-04: search/metadata via plugin; DIRECT LINKS via ytdlp with burner cookies
-    # (allowDirect* disabled: plugin passes URLs, ytdlp picks them up -- otherwise all links
-    # resolved by plugin hit login/bot-check on PLAYBACK).
+    # Search/metadata via plugin; DIRECT LINKS via LavaSrc ytdlp + POT.
+    # allowDirect* disabled: plugin passes URLs, ytdlp picks them up -- otherwise all links
+    # resolved by plugin hit login/bot-check on PLAYBACK.
     enabled: true
     allowSearch: true
     allowDirectVideoIds: false
@@ -107,9 +109,9 @@ plugins:
       tidal: false                       # OFF until token (placeholder may crash start).
                                          # Paste token below and set true; audio via mirror.
       qobuz: false                       # OFF until token. Paste userOauthToken below and set true (Direct).
-      ytdlp: true                         # ON 2026-10-04: handles DIRECT YT links (plugin skips them,
-                                         # see allowDirect* above) and plays via yt-dlp with burner cookies.
-                                         # Text search stays on plugin. Audiomack NOT provided (YouTube only).
+      ytdlp: true                         # Handles DIRECT YT links (plugin skips them, see
+                                         # allowDirect* above) and plays via yt-dlp + bgutil POT.
+                                         # Text search stays on the plugin. Audiomack NOT provided.
       flowerytts: false                  # TTS text-to-speech, not music
       jiosaavn: false                    # needs own secretKey
       youtube: false                     # LavaSearch YouTube search (dead without youtube-plugin)
@@ -151,12 +153,15 @@ plugins:
       # Token: https://github.com/topi314/LavaSrc#qobuz
       userOauthToken: "PASTE_QOBUZ_TOKEN"
     ytdlp:
-      # Burner cookies (logged-in session beats login-required and bot-check).
-      # File LOCAL ONLY (gitignore), expires -- re-export from browser.
+      # YouTube auth = PO tokens (bgutil sidecar), NO cookies.
+      # Docker: path is /usr/local/bin/yt-dlp, POT URL is http://pot:4416.
+      # Bare metal: point path at yt-dlp.exe and POT at http://127.0.0.1:4416.
+      # LavaSrc merges yt-dlp stderr into stdout, so keep stdout pure JSON
+      # (the Docker image wraps yt-dlp and drops stderr for this reason).
       path: "C:/Users/Host-PC/AppData/Local/Microsoft/WinGet/Links/yt-dlp.exe"
       searchLimit: 10
-      customLoadArgs: ["--cookies", "J:/DESKROP/HPSB-Core-Bot/lavalink/cookies.txt", "-q", "--no-warnings", "--flat-playlist", "--skip-download", "-J"]
-      customPlaybackArgs: ["--cookies", "J:/DESKROP/HPSB-Core-Bot/lavalink/cookies.txt", "-q", "--no-warnings", "-f", "bestaudio", "-J"]
+      customLoadArgs: ["-q", "--no-warnings", "--flat-playlist", "--skip-download", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]
+      customPlaybackArgs: ["-q", "--no-warnings", "-f", "bestaudio", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]
 
 logging:
   level:

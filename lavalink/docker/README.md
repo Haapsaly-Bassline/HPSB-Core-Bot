@@ -1,36 +1,43 @@
-# Lavalink in Docker (server) — 1:1 move from the Windows host
+# Lavalink in Docker (server) — production node
 
-Goal: same node, same versions, same cookies — only the machine changes.
-The **bot stays where it is**; only Lavalink moves. Voice keeps working:
-Lavalink joins Discord voice itself, the bot only sends it control commands
-(small extra latency bot↔node is fine; audio path is node→Discord directly).
+Goal: one reproducible node for both bots; only the machine changes. Music
+auth is cookie-free: YouTube PO tokens come from the `pot` sidecar,
+SoundCloud from the local `soundy` jar. The bot can stay on the host PC —
+only Lavalink moves. Voice keeps working because Lavalink joins Discord
+voice itself; the bot just sends control commands (the extra bot↔node hop
+is fine, audio goes node→Discord directly).
 
 ## 1. Prepare files (on the Windows host)
 
-In `lavalink/docker/` you need 3 files (all gitignored, never commit):
+In `lavalink/docker/` you need these files (all gitignored, never commit):
 
 ```powershell
 cd lavalink/docker
 Copy-Item ..\application.yml .\application.yml
-Copy-Item ..\cookies.txt .\cookies.txt
-# plugin jars only (NOT the loose .class mess in plugins\):
+# plugin jars only (NOT the loose .class files in plugins\):
 Copy-Item ..\plugins\youtube-plugin-1.18.2.jar .\plugins\
 Copy-Item ..\plugins\lavasrc-plugin-4.8.3.jar .\plugins\
+Copy-Item ..\plugins\soundy-plugin-1.1.0.jar .\plugins\   # SoundCloud AAC HLS
 ```
 
-Then edit the **copy** `lavalink/docker/application.yml` — 3 Windows paths
-must become container paths (everything else stays byte-identical,
-passwords/tokens/OAuth untouched):
+There is **no `cookies.txt`** in this setup. YouTube auth is PO-token based.
+
+Then edit the **copy** `lavalink/docker/application.yml` — Windows paths must
+become container paths, and the POT URL must use the compose service name
+(everything else stays byte-identical, passwords/tokens/OAuth untouched):
 
 ```yaml
-# ytdlp.path:
+# lavasrc.sources.ytdlp:
 path: "/usr/local/bin/yt-dlp"
-# ytdlp.customLoadArgs / customPlaybackArgs, replace BOTH cookie paths:
-"--cookies", "/opt/Lavalink/cookies.txt",
+customLoadArgs: [..., "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
+customPlaybackArgs: [..., "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
 ```
 
-
-**SoundCloud:** the updated config uses the Soundy 1.1.0 community plugin from the Lavalink Maven repository and disables Lavalink's broken built-in SoundCloud source. Make sure the `application.yml` copied into this Docker folder has the dependency `com.waris4ly.soundy:plugin:1.1.0`, repository `https://maven.lavalink.dev/releases`, `plugins.soundy.enabled: true`, and `lavalink.server.sources.soundcloud: false`. Lavalink downloads the dependency from Maven at startup; no extra Soundy JAR needs to be copied manually. Restart with `docker compose up -d` after changing the config.
+Keep `lavalink.server.sources.soundcloud: false` and
+`plugins.soundy.enabled: true`. `soundy-plugin-1.1.0.jar` is not on a Maven
+repo, so the jar in `plugins/` is required — Lavalink cannot download it.
+The pinned YouTube/LavaSrc jars are listed in `application.yml` and can be
+re-downloaded, but shipping them avoids a startup download.
 
 ## 2. Ship to the server
 
@@ -38,8 +45,8 @@ path: "/usr/local/bin/yt-dlp"
 scp -r lavalink/docker user@SERVER:/opt/hpsb-lavalink
 ```
 
-(`application.yml` + `cookies.txt` contain live secrets — scp only, no git,
-no chat, no screenshots.)
+(`application.yml` contains live secrets — scp only, no git, no chat, no
+screenshots.)
 
 > **Alternative: move an already-built image.** If you built here and don't
 > want to rebuild there (or the target has slow internet):
@@ -49,7 +56,7 @@ no chat, no screenshots.)
 > scp hpsb-lavalink.tar.gz user@SERVER:/opt/
 > ```
 > On Ubuntu: `docker load -i /opt/hpsb-lavalink.tar.gz`, then still copy
-> `docker-compose.yml` + `application.yml` + `cookies.txt` + `plugins/` and
+> `docker-compose.yml` + `application.yml` + `plugins/` and
 > `docker compose up -d` (no `--build`). Note: cross-architecture (e.g.
 > amd64 → ARM) does NOT work this way — rebuild on the target instead.
 > Rebuilding on the target is preferred anyway: it bakes in the freshest
@@ -59,11 +66,14 @@ no chat, no screenshots.)
 
 ```bash
 cd /opt/hpsb-lavalink
+docker compose pull pot
 docker compose up -d --build
 docker compose logs -f   # wait for "Lavalink is ready to accept connections"
 ```
 
 No plugin errors + `ready to accept connections` on `:2333` = success.
+The `pot` service is internal-only (no published ports); Lavalink reaches it
+at `http://pot:4416` on the compose network.
 
 ## 4. Point the bot at it
 
@@ -82,25 +92,52 @@ instead of cryptic errors.
 
 ## 5. Day-2 operations
 
-- **YouTube auth = PO tokens** (`pot` sidecar, no cookies needed). Links
-  start failing → `docker compose up -d --build` (fresh yt-dlp + plugin +
-  pot image). Last resort if the IP gets flagged: re-add burner `cookies.txt`
-  mount + `--cookies` args (history in git), then `docker compose restart`.
+- **YouTube auth = PO tokens** (`pot` sidecar, no cookies). If links start
+  failing, first check the sidecar:
+  ```bash
+  docker compose ps
+  docker logs --tail 50 hpsb-pot
+  ```
+  then rebuild/pull both parts:
+  ```bash
+  docker compose pull pot
+  docker compose build --no-cache lavalink
+  docker compose up -d
+  ```
+  Last resort if the IP gets flagged: re-add a burner `cookies.txt` mount +
+  `--cookies` args (history in git), then `docker compose restart`.
 - **yt-dlp rots fast**: `docker compose build --no-cache && docker compose up -d`
-  pulls a fresh yt-dlp (pip at build time). Rebuild when links fail.
+  pulls the latest yt-dlp at build time. Rebuild when links fail.
+  The base `lavalink:4` image ships Python 3.10, but current yt-dlp and
+  `yt-dlp-ejs` require Python ≥ 3.11 — the Dockerfile therefore installs a
+  standalone Python 3.12 via `uv`. Don't replace that with `pip3 install`
+  into the system Python.
+- **Keep yt-dlp stdout clean**: LavaSrc starts yt-dlp with
+  `redirectErrorStream(true)` and parses stdout as strict JSON, so one Python
+  warning corrupts every load (`Unrecognized token 'Deprecated'`). The image
+  installs `yt-dlp` as a wrapper that drops stderr; debug the real binary with
+  `docker exec hpsb-lavalink /usr/local/bin/yt-dlp-real --verbose ...`.
 - **Plugins**: pinned in `application.yml` (`youtube-plugin:1.18.2`,
   `lavasrc:4.8.3`); bump versions there, `docker compose up -d` re-downloads
   (or drop new jars into `plugins/`).
+- **SoundCloud (`soundy`)**: unlike the pinned pair, `soundy-plugin-1.1.0.jar`
+  is not on a Maven repo — build it (JDK 17 + `gradlew :plugin:jar`, see
+  `../README.md`) and drop it into `plugins/`, then
+  `docker compose restart lavalink`. `application.yml` must keep
+  `sources.soundcloud: false` and `plugins.soundy.enabled: true`. Without the
+  jar, SoundCloud fails with `Did not detect any supported formats`.
 - **Firewall**: `:2333` has only the password for auth — bind/publish it to
   trusted nets only (see the commented examples in `docker-compose.yml`),
   ideally bot-IP-only.
-- **OAuth refreshToken**: lives in `application.yml` and refreshes itself;
-  keep the file safe (it is a Google session of the burner account).
+- **OAuth refreshToken**: lives in `application.yml` and refreshes itself; it
+  only covers the youtube-plugin search/metadata path now. Keep the file safe
+  (it is a Google session of the burner account).
 
 ## Why Docker and not a second bare install
 
-- One `Dockerfile` = ffmpeg + yt-dlp + deno, versioned and rebuildable;
-  no "works on my machine" drift between host PC and server.
-- Volumes keep the mutable bits (config/cookies/plugins) outside the image,
-  so rebuilds never eat secrets.
+- One `Dockerfile` = ffmpeg + Deno + Python 3.12 + yt-dlp, versioned and
+  rebuildable; no "works on my machine" drift between host PC and server.
+- Volumes keep the mutable bits (config/plugins) outside the image, so
+  rebuilds never eat secrets.
 - No Java install on the server; the image brings its own JRE.
+- The `pot` sidecar is updated independently of the Lavalink image.

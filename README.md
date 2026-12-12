@@ -72,11 +72,14 @@ Logs go to the console and `data/bot.log`.
   does not have a source enabled, `/play` for that source will fail.
 - **SoundCloud:** use the `soundy` plugin on the node and disable the built-in
   Lavalink source (`soundcloud: false`, `soundcloudSearchEnabled: false`); the
-  built-in source is broken. `soundcloud.com`, `m.soundcloud.com` and
-  `on.soundcloud.com` links are routed to it. Profile imports use SoundCloud's
-  public web API and do not need the plugin, but playback of the imported
-  tracks does.
+  built-in source is broken. `soundy-plugin-1.1.0.jar` is local-only (not on
+  Maven), so it must be placed in the node's `plugins/` directory.
+  `soundcloud.com`, `m.soundcloud.com` and `on.soundcloud.com` links are routed
+  to it. Profile imports use SoundCloud's public web API and do not need the
+  plugin, but playback of the imported tracks does.
 - **YouTube:** use the bgutil POT sidecar (`pot` service) with no cookies.
+  Current `yt-dlp` requires Python ≥ 3.11, so the Dockerfile installs Python
+  3.12 via `uv`; see `lavalink/docker/README.md`.
 - The `lavalink/` folder in this repo is only a reference (config template,
   Docker files; the Jar is gitignored). The bot does not start or manage
   Lavalink itself.
