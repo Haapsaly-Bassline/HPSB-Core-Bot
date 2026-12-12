@@ -13,7 +13,7 @@ In `lavalink/docker/` you need these files (all gitignored, never commit):
 
 ```powershell
 cd lavalink/docker
-Copy-Item ..\application.yml .\application.yml
+Copy-Item ..\application.example.yml .\application.yml   # or an existing working application.yml
 # plugin jars only (NOT the loose .class files in plugins\):
 Copy-Item ..\plugins\youtube-plugin-1.18.2.jar .\plugins\
 Copy-Item ..\plugins\lavasrc-plugin-4.8.3.jar .\plugins\
