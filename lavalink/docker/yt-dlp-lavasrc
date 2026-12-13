@@ -1,0 +1,132 @@
+#!/opt/ytdlp/bin/python
+"""LavaSrc-facing yt-dlp wrapper.
+
+Google's media CDN can answer 403 for the first ~2 seconds after yt-dlp mints
+a googlevideo URL. LavaSrc reads that URL immediately, so playback dies with
+"Not success status code: 403" even though the same URL works moments later.
+
+This wrapper runs yt-dlp normally and, for playable YouTube results, issues a
+one-byte range request until the CDN accepts it (200/206) before handing the
+JSON to LavaSrc. The request only warms the URL; LavaSrc still performs the
+real ranged read.
+
+stdout must stay pure JSON because LavaSrc merges yt-dlp stderr into stdout.
+Diagnostics go to /tmp/yt-dlp-lavasrc.log on Linux or the temp dir on Windows
+(override with YTDLP_LOG). For manual debugging use /usr/local/bin/yt-dlp-real
+(stderr visible) or /usr/local/bin/yt-dlp (clean stdout); only LavaSrc should
+use this wrapper. Set YTDLP_REAL when yt-dlp lives somewhere else (bare metal).
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+DEFAULT_YTDLP = "/usr/local/bin/yt-dlp-real"
+if not os.path.exists(DEFAULT_YTDLP):
+    DEFAULT_YTDLP = shutil.which("yt-dlp") or "yt-dlp"
+REAL_YTDLP = os.environ.get("YTDLP_REAL", DEFAULT_YTDLP)
+LOG_PATH = os.environ.get("YTDLP_LOG") or (
+    os.path.join(tempfile.gettempdir(), "yt-dlp-lavasrc.log")
+    if os.name == "nt"
+    else "/tmp/yt-dlp-lavasrc.log"
+)
+CURL = os.environ.get("YTDLP_CURL", "curl")
+PREWARM_TIMEOUT = 10.0
+PREWARM_INTERVAL = 0.2
+CURL_TIMEOUT = "5"
+
+
+def log(message):
+    try:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with open(LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write("%s %s\n" % (stamp, message))
+    except OSError:
+        pass
+
+
+def prewarm(url):
+    """Poll the media URL with a one-byte Range request until it stops 403ing."""
+    target = url.split("?", 1)[0]
+    deadline = time.monotonic() + PREWARM_TIMEOUT
+    attempts = 0
+    last = ""
+    while time.monotonic() < deadline:
+        attempts += 1
+        try:
+            result = subprocess.run(
+                [
+                    CURL, "-sS", "-o", os.devnull, "-w", "%{http_code}",
+                    "--max-time", CURL_TIMEOUT, "-r", "0-0", url,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=float(CURL_TIMEOUT) + 2,
+            )
+            last = (result.stdout or "").strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            last = "spawn-error: %r" % (exc,)
+        if last in ("200", "206"):
+            log("prewarm ok after %d attempts: %s" % (attempts, target))
+            return True
+        time.sleep(PREWARM_INTERVAL)
+    log("prewarm failed after %d attempts (%s): %s" % (attempts, last, target))
+    return False
+
+
+def main():
+    args = sys.argv[1:]
+    try:
+        process = subprocess.run(
+            [REAL_YTDLP] + args,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log("failed to run yt-dlp: %r" % (exc,))
+        return 1
+
+    if process.returncode != 0:
+        log(
+            "yt-dlp rc=%s stdout=%.500s stderr=%.500s"
+            % (process.returncode, process.stdout, process.stderr)
+        )
+        return process.returncode
+
+    output = process.stdout
+    try:
+        data = json.loads(output)
+    except ValueError as exc:
+        log("invalid JSON: %r output=%.500s" % (exc, output))
+        sys.stdout.write(output)
+        return 0
+
+    # Load calls use --flat-playlist and have no media URL. Only playback
+    # results need warming, and only YouTube media URLs are affected.
+    if (
+        isinstance(data, dict)
+        and data.get("_type") == "video"
+        and not data.get("is_live")
+    ):
+        url = data.get("url") or ""
+        if (
+            url.startswith("http")
+            and data.get("format_id")
+            and "googlevideo.com" in url
+            and "range=" not in url
+        ):
+            prewarm(url)
+
+    sys.stdout.write(output)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

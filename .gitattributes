@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Executed by Python in the Linux image; a CRLF shebang would break it.
+lavalink/docker/yt-dlp-lavasrc text eol=lf

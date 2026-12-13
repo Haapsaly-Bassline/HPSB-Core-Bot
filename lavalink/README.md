@@ -30,9 +30,9 @@ the bot only controls it.
    - paste tokens as needed (see matrix below): YouTube OAuth `refreshToken`,
      LavaSrc `arl` / `masterDecryptionKey` / store tokens, Spotify keys;
    - check plugin versions against their GitHub releases;
-   - set `lavasrc.sources.ytdlp.path` to your `yt-dlp.exe` and point the two
-     `--extractor-args youtubepot-bgutilhttp:base_url=...` values at your POT
-     provider (see below).
+   - set `lavasrc.sources.ytdlp.path` to the LavaSrc yt-dlp wrapper and point
+     the two `--extractor-args youtubepot-bgutilhttp:base_url=...` values at
+     your POT provider (see below).
 3. First manual run for verification (PowerShell inside `lavalink\`):
    ```powershell
    java "-Djava.net.preferIPv4Stack=true" -jar Lavalink.jar
@@ -103,10 +103,21 @@ time. Current YouTube requires a PO token, so:
    arguments are ignored.
 
 `yt-dlp` prints warnings on stderr, and LavaSrc merges stderr into stdout
-before parsing JSON. The Docker image ships a wrapper that drops stderr and
-prints pure JSON; for a bare-metal install either use Python 3.11+ with
-`PYTHONWARNINGS=ignore` or wrap `yt-dlp` the same way and keep a
-`yt-dlp-real` binary for debugging.
+before parsing JSON. It also returns `403` for about two seconds on a freshly
+minted googlevideo URL, while LavaSrc starts reading immediately. The Docker
+image therefore points LavaSrc at `yt-dlp-lavasrc` (source:
+`docker/yt-dlp-lavasrc`), which:
+
+- captures stderr and writes only JSON to stdout;
+- pre-warms the media URL with a one-byte range request until the CDN returns
+  `200`/`206`, then hands yt-dlp's JSON to LavaSrc;
+- logs attempts to `/tmp/yt-dlp-lavasrc.log` inside the container.
+
+Manual commands can still use `/usr/local/bin/yt-dlp`; use
+`/usr/local/bin/yt-dlp-real` when stderr is needed for debugging. For a
+bare-metal install, run the same Python wrapper (Python 3.11+) with
+`YTDLP_REAL` pointing at `yt-dlp.exe`, and set `path` to a launcher for it.
+The Docker node is the supported production setup.
 
 ## What you get
 

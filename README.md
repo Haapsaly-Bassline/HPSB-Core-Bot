@@ -78,8 +78,10 @@ Logs go to the console and `data/bot.log`.
   to it. Profile imports use SoundCloud's public web API and do not need the
   plugin, but playback of the imported tracks does.
 - **YouTube:** use the bgutil POT sidecar (`pot` service) with no cookies.
-  Current `yt-dlp` requires Python ≥ 3.11, so the Dockerfile installs Python
-  3.12 via `uv`; see `lavalink/docker/README.md`.
+  LavaSrc must point at the `yt-dlp-lavasrc` wrapper (baked into the Docker
+  image): it pre-warms freshly minted media URLs that otherwise return `403`
+  for ~2 seconds. Current `yt-dlp` requires Python ≥ 3.11, so the Dockerfile
+  installs Python 3.12 via `uv`; see `lavalink/docker/README.md`.
 - The `lavalink/` folder in this repo is only a reference (config template,
   Docker files; the Jar is gitignored). The bot does not start or manage
   Lavalink itself.

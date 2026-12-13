@@ -154,10 +154,12 @@ plugins:
       userOauthToken: "PASTE_QOBUZ_TOKEN"
     ytdlp:
       # YouTube auth = PO tokens (bgutil sidecar), NO cookies.
-      # Docker: path is /usr/local/bin/yt-dlp, POT URL is http://pot:4416.
-      # Bare metal: point path at yt-dlp.exe and POT at http://127.0.0.1:4416.
-      # LavaSrc merges yt-dlp stderr into stdout, so keep stdout pure JSON
-      # (the Docker image wraps yt-dlp and drops stderr for this reason).
+      # Docker: path is /usr/local/bin/yt-dlp-lavasrc, POT URL is http://pot:4416.
+      # Bare metal: point path at a launcher for the same wrapper and POT at
+      # http://127.0.0.1:4416.
+      # The wrapper keeps stdout pure JSON (LavaSrc merges stderr into stdout)
+      # and pre-warms fresh googlevideo URLs, which otherwise 403 for ~2s right
+      # after yt-dlp generates them -- LavaSrc reads them immediately and fails.
       path: "C:/Users/Host-PC/AppData/Local/Microsoft/WinGet/Links/yt-dlp.exe"
       searchLimit: 10
       customLoadArgs: ["-q", "--no-warnings", "--flat-playlist", "--skip-download", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]
