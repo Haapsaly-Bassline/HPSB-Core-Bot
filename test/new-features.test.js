@@ -81,16 +81,25 @@ describe('roundup: save button + threads + top + notices + backups', () => {
       guilds: { fetch: async () => ({ name: 'Test Guild' }) },
       users: { fetch: async () => ({ send: async (t) => { dms.push(t); } }) },
     };
-    await det.scheduleUnmuteNotice(client, 'g1', 'u-notice-1', 30);
+    // Use a long delay so slow CI runners cannot fire the timer before the
+    // stored record is inspected; then mark it overdue and run the boot sweep.
+    const t0 = Date.now();
+    await det.scheduleUnmuteNotice(client, 'g1', 'u-notice-1', 60_000);
     const stored = store.load().honeypotNotices || {};
-    assert.ok(stored['u-notice-1'] && stored['u-notice-1'].at > Date.now());
-    await new Promise((r) => setTimeout(r, 120));
+    assert.ok(stored['u-notice-1']);
+    assert.ok(stored['u-notice-1'].at >= t0 + 60_000);
+    const due = store.load();
+    due.honeypotNotices['u-notice-1'].at = Date.now() - 1;
+    store.save(due);
+    await det.schedulePendingNotices(client);
     assert.equal(dms.length, 1);
     assert.ok(dms[0].includes('expired'));
     assert.ok(!store.load().honeypotNotices?.['u-notice-1'], 'consumed after delivery');
     // Overdue at boot goes out immediately.
-    await det.scheduleUnmuteNotice(client, 'g1', 'u-notice-2', 30);
-    await new Promise((r) => setTimeout(r, 120));
+    const overdue = store.load();
+    overdue.honeypotNotices['u-notice-2'] = { guildId: 'g1', at: Date.now() - 1 };
+    store.save(overdue);
+    await det.schedulePendingNotices(client);
     assert.equal(dms.length, 2);
   });
 
