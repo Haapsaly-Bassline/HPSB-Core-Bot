@@ -35,7 +35,16 @@ RUN cp /opt/ytdlp/bin/yt-dlp /usr/local/bin/yt-dlp-real && \
     printf '#!/bin/sh\nexport PYTHONWARNINGS=ignore\nexec /usr/local/bin/yt-dlp-real "$@" 2>/dev/null\n' > /usr/local/bin/yt-dlp && \
     chmod +x /usr/local/bin/yt-dlp
 
-RUN yt-dlp --version && ffmpeg -version | head -n1 && deno --version
+# LavaSrc-facing wrapper. Besides keeping stdout clean, it pre-warms freshly
+# minted googlevideo URLs: the CDN can return 403 for the first ~2 seconds,
+# while LavaSrc reads the URL immediately and fails with "Not success status
+# code: 403". See the script header for details.
+COPY yt-dlp-lavasrc /usr/local/bin/yt-dlp-lavasrc
+RUN sed -i 's/\r$//' /usr/local/bin/yt-dlp-lavasrc && \
+    chmod +x /usr/local/bin/yt-dlp-lavasrc
+
+RUN yt-dlp --version && ffmpeg -version | head -n1 && deno --version && \
+    /opt/ytdlp/bin/python -c 'import ast; ast.parse(open("/usr/local/bin/yt-dlp-lavasrc", encoding="utf-8").read())'
 
 WORKDIR /opt/Lavalink
 

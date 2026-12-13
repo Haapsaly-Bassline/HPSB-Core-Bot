@@ -197,7 +197,9 @@ progress edits during long restores:
    - SoundCloud: install the local `soundy` jar (not on Maven) and keep the
      built-in source off (`soundcloud: false`, `soundcloudSearchEnabled: false`);
    - YouTube: use the bgutil POT sidecar (`pot` service in
-     `lavalink/docker/docker-compose.yml`) with no cookies.
+     `lavalink/docker/docker-compose.yml`) with no cookies. Point LavaSrc's
+     `ytdlp.path` at `/usr/local/bin/yt-dlp-lavasrc` (baked into the Docker
+     image); it pre-warms fresh media URLs that otherwise 403 for ~2s.
 3. `npm install` (if it complains about install-scripts: approve `opencode` + `ffmpeg-static`, then `npm rebuild`).
 4. `node src/deploy-commands.js` - guild slash commands (also wipes stale globals;
    `wipe` = clean slate).

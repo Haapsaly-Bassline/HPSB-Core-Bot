@@ -31,10 +31,18 @@ plugins:
   lavasrc:
     sources:
       ytdlp:
-        path: "/usr/local/bin/yt-dlp"
+        path: "/usr/local/bin/yt-dlp-lavasrc"
         customLoadArgs: ["-q", "--no-warnings", "--flat-playlist", "--skip-download", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
         customPlaybackArgs: ["-q", "--no-warnings", "-f", "bestaudio", "-J", "--extractor-args", "youtubepot-bgutilhttp:base_url=http://pot:4416"]
 ```
+
+Use `yt-dlp-lavasrc`, **not** plain `yt-dlp`: Google's media CDN rejects
+freshly minted googlevideo URLs with `403` for about two seconds, and LavaSrc
+starts reading immediately. The wrapper pre-warms the URL with a one-byte
+range request before returning yt-dlp's JSON, so playback starts instead of
+dying with `Not success status code: 403`. It also keeps stdout pure JSON.
+Manual commands can still use `/usr/local/bin/yt-dlp`; wrapper diagnostics
+are in `/tmp/yt-dlp-lavasrc.log` inside the container.
 
 Keep `lavalink.server.sources.soundcloud: false` and
 `plugins.soundy.enabled: true`. `soundy-plugin-1.1.0.jar` is not on a Maven
@@ -119,8 +127,18 @@ instead of cryptic errors.
 - **Keep yt-dlp stdout clean**: LavaSrc starts yt-dlp with
   `redirectErrorStream(true)` and parses stdout as strict JSON, so one Python
   warning corrupts every load (`Unrecognized token 'Deprecated'`). The image
-  installs `yt-dlp` as a wrapper that drops stderr; debug the real binary with
-  `docker exec hpsb-lavalink /usr/local/bin/yt-dlp-real --verbose ...`.
+  ships three entry points:
+  - `/usr/local/bin/yt-dlp` — drops stderr; safe for manual JSON commands.
+  - `/usr/local/bin/yt-dlp-real` — the real binary with stderr visible; use it
+    for debugging (`docker exec hpsb-lavalink /usr/local/bin/yt-dlp-real -v ...`).
+  - `/usr/local/bin/yt-dlp-lavasrc` — the wrapper LavaSrc must call. It drops
+    stderr, pre-warms fresh media URLs, and logs to `/tmp/yt-dlp-lavasrc.log`.
+- **Playback says `403` immediately after load**: usually a cold googlevideo
+  URL. `yt-dlp-lavasrc` retries the one-byte warm-up for up to 10 seconds;
+  check `/tmp/yt-dlp-lavasrc.log`. `prewarm ok` means the URL was warm when
+  handed to LavaSrc, so a later 403 points at the POT sidecar or a changed
+  YouTube behaviour, not at the wrapper. `prewarm failed` means the CDN kept
+  rejecting the URL — inspect `docker logs hpsb-pot` and rebuild both images.
 - **Plugins**: pinned in `application.yml` (`youtube-plugin:1.18.2`,
   `lavasrc:4.8.3`); bump versions there, `docker compose up -d` re-downloads
   (or drop new jars into `plugins/`).
