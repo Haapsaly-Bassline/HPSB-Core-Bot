@@ -171,8 +171,9 @@ progress edits during long restores:
   ("you can chat again", persisted across restarts), `backup` module snapshots
   `data/store.json` to `data/backups/` (`STORE_BACKUP_MINUTES/KEEP`), auto-threads
   under HPSB releases (`RELEASE_THREADS`).
-- **Ops:** `/health` (channels, APIs, music, modules, store read/write),
-  `/modules`, `/publisher`, `/sync`, `/publish`, `/version`.
+- **Ops:** `/ping` (WebSocket/API/Lavalink latency), `/health` (channels, APIs,
+  music, modules, store read/write), `/modules`, `/publisher`, `/sync`,
+  `/publish`, `/version`.
 
 ## Requirements
 
@@ -222,7 +223,7 @@ progress edits during long restores:
 
 ## Project layout
 
-- `src/commands/` - slash commands (42): music, moderation, publisher (`sync`,
+- `src/commands/` - slash commands (43): music, moderation, publisher (`sync`,
   `publisher`, `modules`, `publish`, `partner-post`, `honeypot`, `counters`),
   info.
 - `src/events/` - `ready` (Module Manager boot), `interactionCreate` (commands,
