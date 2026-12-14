@@ -145,6 +145,19 @@ The bot runs EXCLUSIVELY on Lavalink (legacy engine removed from code).
 Token guides: https://github.com/topi314/LavaSrc#configuration
 (Spotify / Apple Music / Deezer / Tidal / Qobuz sections).
 
+## Bandcamp 403 fix (lavaplayer)
+
+Lavalink 4.3.0 bundles lavaplayer 2.2.7, which sends literal `&amp;` from
+Bandcamp's signed media URLs and intermittently receives `403`. Upstream
+commit `32e8fed` ("Unescape HTML entities in Bandcamp stream URLs") fixes it.
+The production Docker image downloads the official `maven.lavalink.dev`
+snapshot of that commit, pins it by SHA-256, and replaces the nested
+`BOOT-INF/lib/lavaplayer-2.2.7.jar` inside `Lavalink.jar` at build time; see
+`docker/README.md` and `docker/lavaplayer-bandcamp.patch`. A bare-metal
+install needs the same jar replacement (or a Lavalink release that bundles a
+fixed lavaplayer). The bot additionally drops malformed Bandcamp album
+separators (`...bandcamp.comnull`) before queueing.
+
 ## YouTube cookies (fallback only)
 
 The normal setup needs **no cookies**. Keep this only for the day POT stops

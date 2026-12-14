@@ -22,6 +22,13 @@ describe('embeds', () => {
     assert.ok(j.title.includes('Playlist added'));
     assert.ok(j.description.includes('**25**'));
   });
+  it('playlist and now playing embeds show the first track cover', () => {
+    const cover = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
+    const first = { ...track, source: 'youtube', thumbnail: cover };
+    assert.equal(playlistAddedEmbed({ title: 'Pl', count: 2, first }, 'u#1').toJSON().thumbnail.url, cover);
+    const snap = { track: first, positionMs: 0, durationMs: 200000, repeatMode: 0, paused: false, size: 1, radioLabel: null };
+    assert.equal(buildEmbed(snap).toJSON().thumbnail.url, cover);
+  });
   it('live embed is valid', () => {
     const j = liveAddedEmbed({ label: 'Radio', url: 'https://x/y.mp3', source: 'http' }, 'u#1').toJSON();
     assert.ok(j.title.includes('Live'));

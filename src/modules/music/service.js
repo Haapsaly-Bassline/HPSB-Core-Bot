@@ -2,6 +2,7 @@
 // Response shapes are stable -- commands and NP build overlays on top.
 const { resolveSearchQuery } = require('./resolvers');
 const { fmtMs } = require('../../utils/music');
+const { artworkUrl } = require('../../utils/artwork');
 const { config } = require('../../config');
 const { logger } = require('../../utils/logger');
 
@@ -31,7 +32,12 @@ function viewOf(item) {
     title: info.title || item.title || 'Unknown',
     url: info.uri || info.url || item.url || '',
     author: info.author || item.author || '',
-    thumbnail: info.artworkUrl || info.thumbnail || item.thumbnail || '',
+    thumbnail: artworkUrl({
+      artworkUrl: info.artworkUrl || info.thumbnail || item.thumbnail || '',
+      sourceName: info.sourceName || item.source || '',
+      uri: info.uri || info.url || item.url || '',
+      identifier: info.identifier || item.identifier || '',
+    }),
     durationMs: ms,
     durationLabel: live ? 'LIVE' : fmtMs(ms),
     requesterTag: item.requesterTag || null, isLive: !!live,

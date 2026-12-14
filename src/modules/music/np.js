@@ -1,7 +1,11 @@
 // Live Now Playing (like Notes): one message per guild, ticking
 // progress bar and buttons. Engine doesn't matter -- all via MusicService.
 // Updates every NP_UPDATE_SECS (min 5).
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder,
+  EmbedBuilder, MessageFlags, ModalBuilder, SectionBuilder, SeparatorBuilder,
+  TextDisplayBuilder, ThumbnailBuilder, TextInputBuilder, TextInputStyle,
+} = require('discord.js');
 const { fmtMs, progressBar, parseSeekInput } = require('../../utils/music');
 const { logger } = require('../../utils/logger');
 const { config } = require('../../config');
@@ -9,7 +13,13 @@ const music = require('./service');
 
 const parsedUpdateSecs = Number(process.env.NP_UPDATE_SECS || 10);
 const UPDATE_SECS = Number.isFinite(parsedUpdateSecs) ? Math.max(5, parsedUpdateSecs) : 10;
-const sessions = new Map(); // guildId -> { channelId, messageId, timer }
+// Components V2 is the default Now Playing layout: one container with the
+// cover, progress and buttons. Set NP_COMPONENTS_V2=off for the legacy embed.
+function componentsV2Enabled(value) {
+  return !/^(0|off|false|no)$/i.test(String(value || 'on').trim());
+}
+const USE_COMPONENTS_V2 = componentsV2Enabled(process.env.NP_COMPONENTS_V2);
+const sessions = new Map(); // guildId -> { channelId, messageId, timer, lastSnap? }
 const trackGen = new Map(); // guildId -> generation counter (trackStart race guard)
 
 const { sourceBadge, COLORS, MUSIC_FOOTER } = require('../../utils/embeds');
@@ -74,6 +84,54 @@ function buildComponents(snap) {
   return rows;
 }
 
+// Components V2 layout: one container with the cover as a section thumbnail,
+// progress/meta text, and the same button rows nested inside the container.
+// Discord forbids mixing this with embeds/content, so callers pass components
+// plus MessageFlags.IsComponentsV2 only.
+function buildContainer(snap, { note = null } = {}) {
+  const t = snap.track || {};
+  const badge = sourceBadge(t.source);
+  const linked = /^https?:\/\//i.test(t.url || '') ? `[${t.title || 'Unknown'}](${t.url})` : `**${t.title || 'Unknown'}**`;
+  const head = snap.radioLabel ? `📻 **${String(snap.radioLabel).slice(0, 200)}**\n` : '';
+  const title = snap.radioLabel ? '📻 Live / Radio' : `Now Playing${badge ? ` • ${badge}` : ''}`;
+  const body = `## ${title}\n${head}${linked}\n${snap.radioLabel || t.author || ''}`.trim().slice(0, 3500);
+  const container = new ContainerBuilder().setAccentColor(
+    snap.radioLabel || t.isLive ? COLORS.danger : COLORS.music,
+  );
+  // A Section must have an accessory; without a cover use a plain TextDisplay.
+  const cover = String(t.thumbnail || '').trim();
+  if (/^https?:\/\//i.test(cover)) {
+    const section = new SectionBuilder()
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+      .setThumbnailAccessory(
+        new ThumbnailBuilder().setURL(cover).setDescription(String(t.title || 'Cover').slice(0, 1024)),
+      );
+    container.addSectionComponents(section);
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
+  }
+  container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(1));
+
+  const left = snap.durationMs > 0 ? fmtMs(snap.positionMs) : 'LIVE';
+  const right = snap.durationMs > 0 ? fmtMs(snap.durationMs) : t.durationLabel || 'LIVE';
+  const lines = [`\`${left}\` ${progressBar(snap.positionMs, snap.durationMs, 18)} \`${right}\``];
+  const meta = [];
+  if ((snap.size ?? 0) > 0) meta.push(`📋 In queue: **${snap.size}**`);
+  if (badge && snap.radioLabel) meta.push(`Source: ${badge}`);
+  if (meta.length) lines.push(meta.join(' • '));
+  lines.push(t.requesterTag ? `Requested by ${t.requesterTag}` : MUSIC_FOOTER);
+  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join('\n').slice(0, 3900)));
+
+  if (note) {
+    container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(1));
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`${note} • ${config.botName}`.slice(0, 2000)));
+  } else {
+    const rows = buildComponents(snap);
+    if (rows.length) container.addActionRowComponents(...rows);
+  }
+  return container;
+}
+
 function seekModal() {
   return new ModalBuilder()
     .setCustomId('np:seekmodal')
@@ -110,7 +168,12 @@ async function render(client, guildId) {
     if (!ch?.isTextBased()) { stopTimer(guildId); sessions.delete(guildId); return false; }
     const msg = await ch.messages.fetch(s.messageId).catch(() => null);
     if (!msg) { stopTimer(guildId); sessions.delete(guildId); return false; }
-    await msg.edit({ embeds: [buildEmbed(snap)], components: buildComponents(snap) });
+    s.lastSnap = snap;
+    if (USE_COMPONENTS_V2) {
+      await msg.edit({ components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 });
+    } else {
+      await msg.edit({ embeds: [buildEmbed(snap)], components: buildComponents(snap) });
+    }
     return true;
   } catch {
     stopTimer(guildId);
@@ -135,9 +198,20 @@ async function trackStart(client, guildId, channel) {
       const ch = await client.channels.fetch(prev.channelId).catch(() => null);
       const msg = ch?.isTextBased?.() ? await ch.messages.fetch(prev.messageId).catch(() => null) : null;
       if (msg && trackGen.get(guildId) === gen) {
-        const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
-        e.setFooter({ text: `Played • ${config.botName}` });
-        await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+        if (USE_COMPONENTS_V2) {
+          if (prev.lastSnap) {
+            await msg.edit({
+              components: [buildContainer(prev.lastSnap, { note: 'Played' })],
+              flags: MessageFlags.IsComponentsV2,
+            }).catch(() => {});
+          } else {
+            await msg.edit({ components: [] }).catch(() => {});
+          }
+        } else {
+          const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
+          e.setFooter({ text: `Played • ${config.botName}` });
+          await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+        }
       }
     } catch {}
   }
@@ -147,7 +221,10 @@ async function trackStart(client, guildId, channel) {
   try { snap = music.npSnapshot(client, guildId); } catch { snap = null; }
   if (!snap) return;
   try {
-    const msg = await channel.send({ embeds: [buildEmbed(snap)], components: buildComponents(snap) });
+    const payload = USE_COMPONENTS_V2
+      ? { components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 }
+      : { embeds: [buildEmbed(snap)], components: buildComponents(snap) };
+    const msg = await channel.send(payload);
     if (trackGen.get(guildId) !== gen) {
       // Superseded while sending -- remove our orphan, keep the winner's session.
       await msg.delete().catch(() => {});
@@ -155,7 +232,7 @@ async function trackStart(client, guildId, channel) {
     }
     const timer = setInterval(() => render(client, guildId).catch(() => {}), UPDATE_SECS * 1000);
     timer.unref?.();
-    sessions.set(guildId, { channelId: channel.id, messageId: msg.id, timer });
+    sessions.set(guildId, { channelId: channel.id, messageId: msg.id, timer, lastSnap: snap });
   } catch (e) { logger.warn('[np] send failed', e.message); }
 }
 
@@ -171,9 +248,20 @@ async function finalize(client, guildId, note) {
     stopTimer(guildId);
     sessions.delete(guildId);
     if (msg) {
-      const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
-      e.setFooter({ text: `${note || 'Stopped'} • ${config.botName}` });
-      await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+      if (USE_COMPONENTS_V2) {
+        if (s.lastSnap) {
+          await msg.edit({
+            components: [buildContainer(s.lastSnap, { note: note || 'Stopped' })],
+            flags: MessageFlags.IsComponentsV2,
+          }).catch(() => {});
+        } else {
+          await msg.edit({ components: [] }).catch(() => {});
+        }
+      } else {
+        const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
+        e.setFooter({ text: `${note || 'Stopped'} • ${config.botName}` });
+        await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+      }
     }
   } catch {}
 }
@@ -263,4 +351,4 @@ async function handleSeekModal(interaction, client) {
   return true;
 }
 
-module.exports = { trackStart, render, finalize, handleButton, handleSeekModal, buildEmbed, buildRow, buildComponents };
+module.exports = { trackStart, render, finalize, handleButton, handleSeekModal, buildEmbed, buildRow, buildComponents, buildContainer, componentsV2Enabled };

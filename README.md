@@ -19,10 +19,11 @@ bot host only needs Node.js and network access to the node.
 | `/seek <time>`, `/volume <0-200>`, `/pause`, `/stop` | Playback control (`1:30`, `90`, `+30`, `-15`); volume is remembered per guild across restarts |
 | `/perms [channel]`, `/health`, `/version` | Diagnostics (Manage Server for `/health` and `/perms`) |
 
-The Now Playing message has live buttons: shuffle, previous, pause/resume,
-next, loop, plus a seek row (−30s, −10s, +10s, +30s and an exact-time modal).
-Buttons work only for members in the same voice channel; live streams hide the
-seek row.
+The Now Playing message is a Components V2 card with the cover, live progress
+and buttons. Set `NP_COMPONENTS_V2=off` to fall back to the legacy embed
+layout. Buttons: shuffle, previous, pause/resume, next, loop, plus a seek row
+(−30s, −10s, +10s, +30s and an exact-time modal). Buttons work only for members
+in the same voice channel; live streams hide the seek row.
 
 ## Volume memory
 
@@ -54,6 +55,7 @@ bot unsuppress itself). Send Messages + Embed Links in the text channel.
    - `LAVALINK_HOST`, `LAVALINK_PORT`, `LAVALINK_PASSWORD`,
      `LAVALINK_SECURE` (set `true` for wss/https)
    - optional: `BOT_NAME`, `MUSIC_DEFAULT_SEARCH_SOURCE`, `NP_UPDATE_SECS`,
+     `NP_COMPONENTS_V2` (default `on`; `off` = legacy embed),
      `LAVALINK_NODE_ID`, `LAVALINK_REQUEST_TIMEOUT_MS`
 2. `npm install`
 3. `npm run register` - registers guild slash commands
@@ -77,6 +79,10 @@ Logs go to the console and `data/bot.log`.
   `soundcloud.com`, `m.soundcloud.com` and `on.soundcloud.com` links are routed
   to it. Profile imports use SoundCloud's public web API and do not need the
   plugin, but playback of the imported tracks does.
+- **Bandcamp:** the Docker node replaces Lavalink's bundled lavaplayer with the
+  pinned upstream snapshot that unescapes `&amp;` in signed media URLs
+  (intermittent 403); see `lavalink/docker/README.md`. The bot also drops
+  malformed album separators (`...bandcamp.comnull`) before queueing.
 - **YouTube:** use the bgutil POT sidecar (`pot` service) with no cookies.
   LavaSrc must point at the `yt-dlp-lavasrc` wrapper (baked into the Docker
   image): it pre-warms freshly minted media URLs that otherwise return `403`
@@ -94,10 +100,12 @@ Logs go to the console and `data/bot.log`.
 - `src/events/` - `ready` (Lavalink init + retry), `interactionCreate`
   (commands + NP buttons), `voiceStateUpdate` (stage speaker re-request)
 - `src/modules/music/` - `engine-lavalink.js` (queue/voice), `service.js`
-  (single entry point), `resolvers.js` (query routing), `np.js` (live Now
-  Playing + seek UI), `stage.js` (stage speaker), `bandcamp-fan.js` (fan
-  collections), `soundcloud-profile.js` (profile tabs)
-- `src/utils/` - embeds (overlays), music formatting, logger, voice preflight
+  (single entry point), `resolvers.js` (query routing), `np.js` (V1/V2 live
+  Now Playing + seek UI), `tracks.js` (Bandcamp filtering), `stage.js` (stage
+  speaker), `bandcamp-fan.js` (fan collections), `soundcloud-profile.js`
+  (profile tabs)
+- `src/utils/` - embeds (overlays), artwork (YouTube cover fallback), music
+  formatting, logger, voice preflight
 - `src/config.js` - env parsing (Discord + Lavalink only)
 - `data/` - runtime state (`bot.log`, `music-volumes.json`); JSON/log files are
   gitignored
@@ -111,5 +119,6 @@ npm test
 
 Covers embeds (including SoundCloud profile overlays), music formatting, query
 resolvers (including `m.soundcloud.com` / `on.soundcloud.com` routing), the NP
-seek UI, Bandcamp fan parsing, SoundCloud profile parsing and the engine-null
+seek UI and Components V2 card, cover-art fallback, malformed Bandcamp
+filtering, Bandcamp fan parsing, SoundCloud profile parsing and the engine-null
 guards.

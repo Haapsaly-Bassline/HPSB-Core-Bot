@@ -3,6 +3,8 @@
 
 const { LavalinkManager } = require('lavalink-client');
 const { logger } = require('../../utils/logger');
+const { artworkUrl } = require('../../utils/artwork');
+const { filterPlayableTracks } = require('./tracks');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -243,7 +245,8 @@ class LavalinkEngine {
       logger.warn('[lavalink] search failed', String(e?.message || e).slice(0, 160));
       return null;
     });
-    if (!res || res.loadType === 'empty' || res.loadType === 'error' || !res.tracks?.length) {
+    const playable = filterPlayableTracks(res?.tracks);
+    if (!res || res.loadType === 'empty' || res.loadType === 'error' || !playable.length) {
       // Failed lookup must not relocate live audio: if we moved an already
       // playing player here, move it back (brief gap beats stranding guild A
       // hearing nothing while the bot idles in B). Empty fresh players die.
@@ -266,11 +269,11 @@ class LavalinkEngine {
     const position = wasIdle && upcomingBefore === 0 ? 0 : upcomingBefore + 1;
 
     if (res.loadType === 'playlist') {
-      await player.queue.add(res.tracks);
+      await player.queue.add(playable);
       if (wasIdle) await player.play().catch(() => {});
-      return { track: viewOf(res.tracks[0], requester), queue: player.queue, playlist: { title: res.playlist?.name || res.playlist?.title, count: res.tracks.length }, position };
+      return { track: viewOf(playable[0], requester), queue: player.queue, playlist: { title: res.playlist?.name || res.playlist?.title, count: playable.length }, position };
     }
-    const track = res.tracks[0];
+    const track = playable[0];
     await player.queue.add(track);
     if (wasIdle) await player.play().catch(() => {});
     return { track: viewOf(track, requester), queue: player.queue, playlist: null, position };
@@ -288,7 +291,8 @@ class LavalinkEngine {
       logger.warn('[lavalink] search failed', String(e?.message || e).slice(0, 160));
       return null;
     });
-    if (!res || res.loadType === 'empty' || res.loadType === 'error' || !res.tracks?.length) {
+    const playable = filterPlayableTracks(res?.tracks);
+    if (!res || res.loadType === 'empty' || res.loadType === 'error' || !playable.length) {
       try {
         if (prevVoice && prevVoice !== voiceChannel.id) {
           await player.changeVoiceState({ voiceChannelId: prevVoice }).catch(() => {});
@@ -303,11 +307,11 @@ class LavalinkEngine {
     }
     // setData -- only key/value; fan tracks are NOT radio: clear any stale label.
     this.setPlayerMeta(player, { requester, radioLabel: null }, false);
-    await player.queue.add(res.tracks);
+    await player.queue.add(playable);
     const title = res.loadType === 'playlist'
       ? (res.playlist?.name || res.playlist?.title || 'playlist')
-      : (res.tracks[0]?.info?.title || 'Unknown');
-    return { loadType: res.loadType, count: res.tracks.length, title };
+      : (playable[0]?.info?.title || 'Unknown');
+    return { loadType: res.loadType, count: playable.length, title };
   }
 
   async onTrackStart(player, track) {
@@ -477,7 +481,7 @@ function infoMs(t) {
   const ms = trackLenMs(info);
   return {
     title: info.title || 'Unknown', author: info.author || '',
-    url: info.uri || info.url || '', thumbnail: info.artworkUrl || info.thumbnail || '',
+    url: info.uri || info.url || '', thumbnail: artworkUrl(info),
     durationMs: ms, durationLabel: info.isStream || ms <= 0 ? 'LIVE' : fmtDur(ms),
     requesterTag: null, isLive: !!info.isStream || ms <= 0,
     source: normSource(info.sourceName || info.source || t?.source || ''),
