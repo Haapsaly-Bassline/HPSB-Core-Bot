@@ -17,6 +17,7 @@ bot host only needs Node.js and network access to the node.
 | `/loop <mode>` | Repeat off / track / queue |
 | `/shuffle`, `/remove`, `/move`, `/clear` | Queue management |
 | `/seek <time>`, `/volume <0-200>`, `/pause`, `/stop` | Playback control (`1:30`, `90`, `+30`, `-15`); volume is remembered per guild across restarts |
+| `/ping` | Latency: WebSocket, API roundtrip and Lavalink node |
 | `/perms [channel]`, `/health`, `/version` | Diagnostics (Manage Server for `/health` and `/perms`) |
 
 The Now Playing message is a Components V2 card with the cover, live progress
@@ -120,5 +121,5 @@ npm test
 Covers embeds (including SoundCloud profile overlays), music formatting, query
 resolvers (including `m.soundcloud.com` / `on.soundcloud.com` routing), the NP
 seek UI and Components V2 card, cover-art fallback, malformed Bandcamp
-filtering, Bandcamp fan parsing, SoundCloud profile parsing and the engine-null
-guards.
+filtering, Bandcamp fan parsing, SoundCloud profile parsing, the ping command
+and the engine-null guards.
