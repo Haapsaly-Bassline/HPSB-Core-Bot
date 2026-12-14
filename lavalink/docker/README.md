@@ -139,6 +139,23 @@ instead of cryptic errors.
   handed to LavaSrc, so a later 403 points at the POT sidecar or a changed
   YouTube behaviour, not at the wrapper. `prewarm failed` means the CDN kept
   rejecting the URL — inspect `docker logs hpsb-pot` and rebuild both images.
+- **Bandcamp `403` after load**: Lavalink 4.3.0 bundles lavaplayer 2.2.7,
+  which predates upstream fix `32e8fed` ("Unescape HTML entities in Bandcamp
+  stream URLs"). Bandcamp signs media URLs containing `&amp;`; the old client
+  sent the literal entity, and the CDN intermittently answered `403`. The
+  Dockerfile downloads the official `maven.lavalink.dev` snapshot of that
+  commit, verifies its SHA-256, and swaps it into `Lavalink.jar` as
+  `BOOT-INF/lib/lavaplayer-2.2.7.jar` (same 521 entries; only
+  `BandcampAudioTrack.class` and `version.txt` differ). At boot, and in
+  `/v4/info`, Lavaplayer reports `32e8fed...-SNAPSHOT`. Verify the packaged
+  jar:
+  ```bash
+  docker exec hpsb-lavalink sh -c \
+    "unzip -p /opt/Lavalink/Lavalink.jar BOOT-INF/lib/lavaplayer-2.2.7.jar | sha256sum"
+  # e46ac9a5e2b0c1a0d2af7a336aefb73884019fa5c072ae35ff02e8f74bcba343
+  ```
+  Source diff: `lavaplayer-bandcamp.patch`. Remove the Dockerfile block and
+  this note once the base image bundles a lavaplayer release with the fix.
 - **Plugins**: pinned in `application.yml` (`youtube-plugin:1.18.2`,
   `lavasrc:4.8.3`); bump versions there, `docker compose up -d` re-downloads
   (or drop new jars into `plugins/`).

@@ -141,7 +141,8 @@ progress edits during long restores:
 
 - **Music (Lavalink-only):** `/play` (text / links / playlists / direct mp3 /
   Bandcamp fan profile + `count`; no separate fan command), `/radio`, `/queue`,
-  `/nowplaying` (live ticking embed with buttons), `/skip [count]`, `/prev`,
+  `/nowplaying` (live ticking Components V2 card with cover, progress and
+  buttons; `NP_COMPONENTS_V2=off` restores the legacy embed), `/skip [count]`, `/prev`,
   `/join`, `/loop`, `/shuffle`, `/remove`, `/move`, `/seek`, `/volume`, `/clear`,
   `/pause` (toggle), `/stop`, `/onair`. Sources: YouTube, SoundCloud (mobile
   `m.soundcloud.com` / short `on.soundcloud.com` links and profile tabs: tracks,
@@ -149,7 +150,9 @@ progress edits during long restores:
   per guild in `data/store.json` and restored when the player is recreated.
   Text search uses `MUSIC_DEFAULT_SEARCH_SOURCE` (default `youtube`); URLs are
   routed by domain. Spotify is OFF (no Premium on the app). Stage auto-speaker
-  included.
+  included. YouTube playlist entries without artwork get a JPEG cover derived
+  from the video ID; malformed Bandcamp album separators
+  (`...bandcamp.comnull`) are dropped before queueing.
 - **Automod & honeypot:** flood/caps/links/invites/badwords, trap channel (first
   message = `timeout|kick|ban`; kick = softban with 24h wipe), anti-raid join
   spike. Bots are NOT exempt in the trap (raid bots are the target); own bot is.
@@ -200,6 +203,10 @@ progress edits during long restores:
      `lavalink/docker/docker-compose.yml`) with no cookies. Point LavaSrc's
      `ytdlp.path` at `/usr/local/bin/yt-dlp-lavasrc` (baked into the Docker
      image); it pre-warms fresh media URLs that otherwise 403 for ~2s.
+   - Bandcamp: the Docker image replaces Lavalink's bundled lavaplayer with a
+     pinned upstream snapshot that unescapes `&amp;` in signed media URLs
+     (fixes intermittent 403); see `lavalink/docker/README.md`. Drop that
+     block once a Lavalink release bundles the fixed lavaplayer.
 3. `npm install` (if it complains about install-scripts: approve `opencode` + `ffmpeg-static`, then `npm rebuild`).
 4. `node src/deploy-commands.js` - guild slash commands (also wipes stale globals;
    `wipe` = clean slate).
@@ -226,11 +233,12 @@ progress edits during long restores:
   `source-state` (source overrides), `sources/` (fetch/normalize per platform,
   `channel-scan` for missing-mode).
 - `src/modules/music/` - `engine-lavalink.js`, `service.js` (single entry),
-  `resolvers.js`, `np.js`, `stage.js`, `bandcamp-fan.js` (provider used by
-  `/play`), `soundcloud-profile.js` (profile tabs).
+  `resolvers.js`, `np.js` (V1/V2 Now Playing), `tracks.js` (Bandcamp filter),
+  `stage.js`, `bandcamp-fan.js` (provider used by `/play`),
+  `soundcloud-profile.js` (profile tabs).
 - `src/modules/` - `honeypot`, `modcall`, `stats`, `private`.
-- `src/utils/` - embeds, music fmt, mod gates, selfcheck, logger, store
-  (atomic JSON + in-process mutex).
+- `src/utils/` - embeds, music fmt, artwork (YouTube cover fallback), mod gates,
+  selfcheck, logger, store (atomic JSON + in-process mutex).
 - `lavalink/` - `application.example.yml`, plugins, README.
 - `test/` - `node --test` suites (unit + pipeline with mocked Discord; real
   APIs never touched).
@@ -242,7 +250,8 @@ npm test
 ```
 
 `node --test` suites cover music resolvers (including `m.soundcloud.com` /
-`on.soundcloud.com` routing), the NP/seek UI, Bandcamp fan parsing, SoundCloud
+`on.soundcloud.com` routing), the NP/seek UI and Components V2 card, cover-art
+fallback, malformed Bandcamp filtering, Bandcamp fan parsing, SoundCloud
 profile parsing, embeds/overlays, the JSON store and music service guards, plus
 the Publisher pipeline with mocked Discord. Real APIs are never touched.
 
