@@ -21,10 +21,11 @@ bot host only needs Node.js and network access to the node.
 | `/perms [channel]`, `/health`, `/version` | Diagnostics (Manage Server for `/health` and `/perms`) |
 
 The Now Playing message is a Components V2 card with the cover, live progress
-and buttons. Set `NP_COMPONENTS_V2=off` to fall back to the legacy embed
-layout. Buttons: shuffle, previous, pause/resume, next, loop, plus a seek row
-(−30s, −10s, +10s, +30s and an exact-time modal). Buttons work only for members
-in the same voice channel; live streams hide the seek row.
+and icon controls. Set `NP_COMPONENTS_V2=off` to fall back to the legacy embed
+layout. Buttons: shuffle, previous, pause/resume, next, loop (🔁 off, 🔁 queue,
+🔂 track), stop and queue view, plus a seek row (−30s, −10s, +10s, +30s and an
+exact-time modal). Buttons work only for members in the same voice channel; live
+streams hide the seek row.
 
 ## Volume memory
 

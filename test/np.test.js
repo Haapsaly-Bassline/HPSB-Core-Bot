@@ -1,6 +1,8 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
+const { ButtonStyle } = require('discord.js');
 const { buildComponents, buildRow, buildContainer, handleSeekModal, componentsV2Enabled } = require('../src/modules/music/np');
+const { buildQueueEmbed } = require('../src/modules/music/queue-view');
 
 const snap = {
   track: { title: 'T', url: 'https://x.test/t', author: 'A', source: 'soundcloud', isLive: false },
@@ -16,18 +18,46 @@ describe('now playing components', () => {
   it('exports the seek modal handler (regression: undefined export crashed np.js)', () => {
     assert.equal(typeof handleSeekModal, 'function');
   });
-  it('main row has the five playback buttons', () => {
-    assert.equal(buildRow(snap).components.length, 5);
+  it('main row uses emoji icons and reflects pause state', () => {
+    const row = buildRow(snap);
+    const data = row.components.map((c) => c.data);
+    assert.deepEqual(data.map((c) => c.custom_id), ['np:shuffle', 'np:prev', 'np:pause', 'np:next', 'np:loop']);
+    assert.equal(data[0].emoji.name, '🔀');
+    assert.equal(data[1].emoji.name, '⏮️');
+    assert.equal(data[2].emoji.name, '⏸️');
+    assert.equal(data[3].emoji.name, '⏭️');
+    assert.equal(data[4].emoji.name, '🔁');
+    assert.equal(data[4].style, ButtonStyle.Secondary);
+    assert.equal(buildRow({ ...snap, paused: true }).components[2].data.emoji.name, '▶️');
   });
-  it('adds the seek row for normal tracks', () => {
+  it('loop icons distinguish off, queue and track repeat', () => {
+    const off = buildRow({ ...snap, repeatMode: 0 }).components[4].data;
+    const track = buildRow({ ...snap, repeatMode: 1 }).components[4].data;
+    const queue = buildRow({ ...snap, repeatMode: 2 }).components[4].data;
+    assert.equal(off.emoji.name, '🔁');
+    assert.equal(off.style, ButtonStyle.Secondary);
+    assert.equal(track.emoji.name, '🔂');
+    assert.equal(track.style, ButtonStyle.Success);
+    assert.equal(queue.emoji.name, '🔁');
+    assert.equal(queue.style, ButtonStyle.Primary);
+  });
+  it('adds the seek row for normal tracks and hides it for live streams', () => {
     const rows = buildComponents(snap);
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
     const ids = rows[1].components.map((c) => c.data.custom_id);
     assert.deepEqual(ids, ['np:seek:-30', 'np:seek:-10', 'np:seek:+10', 'np:seek:+30', 'np:seekmodal']);
-  });
-  it('hides the seek row for live streams', () => {
     const live = { ...snap, durationMs: 0, track: { ...snap.track, isLive: true } };
-    assert.equal(buildComponents(live).length, 1);
+    const liveRows = buildComponents(live);
+    assert.equal(liveRows.length, 2);
+    assert.deepEqual(liveRows[1].components.map((c) => c.data.custom_id), ['np:stop', 'np:queue']);
+  });
+  it('adds stop and queue buttons in a utility row', () => {
+    const rows = buildComponents(snap);
+    const utility = rows[rows.length - 1].components;
+    assert.deepEqual(utility.map((c) => c.data.custom_id), ['np:stop', 'np:queue']);
+    assert.equal(utility[0].data.emoji.name, '⏹️');
+    assert.equal(utility[0].data.style, ButtonStyle.Danger);
+    assert.equal(utility[1].data.emoji.name, '📜');
   });
   it('defaults to Components V2 and keeps a legacy embed opt-out', () => {
     assert.equal(componentsV2Enabled(undefined), true);
@@ -37,7 +67,7 @@ describe('now playing components', () => {
     assert.equal(componentsV2Enabled('false'), false);
     assert.equal(componentsV2Enabled('0'), false);
   });
-  it('builds a Components V2 now playing container with cover and buttons', () => {
+  it('builds a Components V2 card without an accent strip, with cover and controls', () => {
     const cover = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
     const withCover = {
       ...snap,
@@ -46,25 +76,42 @@ describe('now playing components', () => {
     };
     const j = buildContainer(withCover).toJSON();
     assert.equal(j.type, 17);
-    assert.equal(j.accent_color, 0x1db954);
-    const section = j.components.find((c) => c.type === 9);
-    assert.match(section.components[0].content, /Now Playing.*YouTube/);
-    assert.equal(section.accessory.type, 11);
-    assert.equal(section.accessory.media.url, cover);
+    assert.equal(j.accent_color, undefined);
+    const gallery = j.components.find((c) => c.type === 12);
+    assert.equal(gallery.items[0].media.url, cover);
+    const heading = j.components.find((c) => c.type === 10).content;
+    assert.match(heading, /Now Playing.*YouTube/);
     const rows = j.components.filter((c) => c.type === 1);
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
     assert.ok(rows[0].components.some((c) => c.custom_id === 'np:pause'));
+    assert.ok(rows[2].components.some((c) => c.custom_id === 'np:stop'));
     const text = j.components.filter((c) => c.type === 10).map((c) => c.content).join('\n');
     assert.match(text, /In queue/);
     assert.match(text, /Requested by u#1/);
+    const separators = j.components.filter((c) => c.type === 14);
+    assert.ok(separators.some((s) => s.divider === false && s.spacing === 2));
   });
   it('omits the thumbnail accessory when there is no cover, and note mode drops buttons', () => {
     const noCover = buildContainer(snap).toJSON();
-    assert.equal(noCover.components.some((c) => c.type === 9), false);
-    assert.equal(noCover.components.filter((c) => c.type === 10).length, 2);
+    assert.equal(noCover.components.some((c) => c.type === 12), false);
+    assert.equal(noCover.components.filter((c) => c.type === 10).length, 3);
     const ended = buildContainer(snap, { note: 'Played' }).toJSON();
     assert.equal(ended.components.some((c) => c.type === 1), false);
     const text = ended.components.filter((c) => c.type === 10).map((c) => c.content).join('\n');
-    assert.match(text, /Played •/);
+    assert.match(text, /Played/);
+  });
+  it('builds the queue card shared with /queue', () => {
+    const v = {
+      current: { title: 'Now', url: 'https://x.test/now' },
+      upcoming: [{ n: 1, title: 'Next', url: 'https://x.test/next', author: 'A', durationLabel: '3:00' }],
+      size: 1,
+      totalMs: 180000,
+      repeatMode: 0,
+    };
+    const j = buildQueueEmbed(v, 'https://discord.com/channels/1/2').toJSON();
+    assert.ok(j.title.includes('Queue'));
+    assert.match(j.description, /\*\*Now playing:\*\* \[Now\]/);
+    assert.match(j.description, /\[Next\]/);
+    assert.match(j.footer.text, /Up next: 1/);
   });
 });
