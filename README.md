@@ -141,9 +141,9 @@ progress edits during long restores:
 
 - **Music (Lavalink-only):** `/play` (text / links / playlists / direct mp3 /
   Bandcamp fan profile + `count`; no separate fan command), `/radio`, `/queue`,
-  `/nowplaying` (live ticking Components V2 card with cover, progress, mode
-  icons and stop/queue controls; `NP_COMPONENTS_V2=off` restores the legacy
-  embed), `/skip [count]`, `/prev`,
+  `/nowplaying` (live ticking Components V2 card with the compact V1 cover and
+  layout, Unicode glyph controls, plus stop/queue; `NP_COMPONENTS_V2=off`
+  restores the legacy embed), `/skip [count]`, `/prev`,
   `/join`, `/loop`, `/shuffle`, `/remove`, `/move`, `/seek`, `/volume`, `/clear`,
   `/pause` (toggle), `/stop`, `/onair`. Sources: YouTube, SoundCloud (mobile
   `m.soundcloud.com` / short `on.soundcloud.com` links and profile tabs: tracks,

@@ -6,7 +6,7 @@ const { createQueue } = require('../src/modules/publisher/queue');
 const { resolveTarget, resolveChannel, pingFor } = require('../src/modules/publisher/router');
 const { format } = require('../src/modules/publisher/formatter');
 const live = require('../src/modules/publisher/live');
-const { createPipeline } = require('../src/modules/publisher/pipeline');
+const { createPipeline, needsCoverRetry } = require('../src/modules/publisher/pipeline');
 const { loadState, blank } = require('../src/modules/publisher/state');
 
 const cfg = {
@@ -23,6 +23,12 @@ describe('publisher core', () => {
   after(() => {
     store._useFile(null);
     if (fs.existsSync(TMP)) fs.unlinkSync(TMP);
+  });
+  it('detects a cover Discord failed to unfurl', () => {
+    assert.equal(needsCoverRetry({ embeds: [{ image: { url: 'https://x.test/a.png', width: 0, height: 0 } }] }), true);
+    assert.equal(needsCoverRetry({ embeds: [{ image: { url: 'https://x.test/a.png', width: 1200, height: 1200 } }] }), false);
+    assert.equal(needsCoverRetry({ embeds: [{}] }), false);
+    assert.equal(needsCoverRetry(null), false);
   });
   it('dedup keys and reserve/commit/release', () => {
     const d = new Dedup();

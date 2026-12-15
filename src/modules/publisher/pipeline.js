@@ -9,6 +9,15 @@ const { loadState, saveState } = require('./state');
 const { withTimeout } = require('../../utils/timeout');
 
 const SEND_TIMEOUT_MS = 30000;
+const COVER_RETRY_MS = 2000;
+
+// Discord unfurls an embed image asynchronously. A transient proxy miss leaves
+// width/height at 0 and the client renders the card without a cover; a single
+// edit after the origin is reachable repopulates the metadata.
+function needsCoverRetry(message) {
+  const img = message?.embeds?.[0]?.image;
+  return !!img?.url && (img.width === 0 || img.height === 0);
+}
 
 function validate(ev) {
   if (!ev || typeof ev !== 'object') return 'not an object';
@@ -57,6 +66,19 @@ function createPipeline({ client, config, log = console, sender } = {}) {
       }
     } catch {}
     return m;
+  }
+
+  // One cheap retry for a cover Discord failed to unfurl on first send.
+  async function refreshBrokenCover(message, payload) {
+    if (!needsCoverRetry(message) || typeof message.edit !== 'function') return false;
+    await new Promise((resolve) => setTimeout(resolve, COVER_RETRY_MS));
+    try {
+      await withTimeout(message.edit({ embeds: payload.embeds }), SEND_TIMEOUT_MS, 'cover retry');
+      return true;
+    } catch (e) {
+      log.warn?.('[publisher] cover retry failed:', e?.message || e);
+      return false;
+    }
   }
 
   // Build the exact Discord payload for an event (+ its stable hash).
@@ -116,6 +138,7 @@ function createPipeline({ client, config, log = console, sender } = {}) {
     }
     try {
       const m = await sendToDiscord(channelId, payload);
+      await refreshBrokenCover(m, payload);
       // Auto-thread under releases: each release gets its own discussion.
       // Announcement channels support threads; anything else is best-effort.
       try {
@@ -177,4 +200,4 @@ function createPipeline({ client, config, log = console, sender } = {}) {
   };
 }
 
-module.exports = { createPipeline, validate };
+module.exports = { createPipeline, validate, needsCoverRetry };

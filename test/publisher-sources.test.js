@@ -72,6 +72,19 @@ describe('publisher sources: normalized events', () => {
     const rel = normalizeRelease({ uid: 'r1', title: 'R', desc: 'D', raw: { artist: 'A', genre: ['bass'], year: 2026, tracks: [{ title: 't1' }] } }, {});
     assert.equal(rel.target, 'announcements');
     assert.equal(rel.metadata.artist, 'A');
+    // API covers are relative paths; publisher posts need an absolute URL.
+    assert.equal(
+      normalizeRelease({ uid: 'r2', raw: { cover: '/uploads/cover.png' } }, {}).image,
+      'https://release.hpsbassline.club/uploads/cover.png',
+    );
+    assert.equal(
+      normalizeRelease({ uid: 'r3', raw: { cover: '/uploads/cover.png' } }, { hpsb: { releases: { baseUrl: 'https://rls.hpsbassline.club/' } } }).image,
+      'https://rls.hpsbassline.club/uploads/cover.png',
+    );
+    assert.equal(
+      normalizeRelease({ uid: 'r4', raw: { cover: 'https://cdn.test/cover.png' } }, {}).image,
+      'https://cdn.test/cover.png',
+    );
     const ev = normalizeEvent({ uid: 'e1', title: 'E', raw: { name: 'Party', location: 'Haapsalu' } }, {});
     assert.equal(ev.type, 'event');
     assert.equal(ev.metadata.location, 'Haapsalu');
@@ -543,17 +556,16 @@ describe('publisher sources: runSync through pipeline', () => {
     assert.ok(tw.title.includes('Late Stream'));
   });
 
-  it('np buttons use emoji icons, publisher buttons stay monochrome', () => {
-    // NP transport controls are icon-only buttons: real emoji in the icon
-    // slot (Discord rejects text glyphs there). Publisher buttons keep the
-    // monochrome text style: pictographs and VS16 would render inconsistently.
+  it('np controls use V1 Unicode labels; publisher buttons stay monochrome', () => {
+    // The V1 row was text-only monochrome glyphs; keep that in the V2 shell.
+    // Publisher buttons also avoid color emoji (inconsistent across clients).
     const emojiRe = /[\u{1F300}-\u{1FAFF}\uFE0F]/u;
     const { buildRow } = require('../src/modules/music/np');
     for (const b of buildRow({ paused: false, repeatMode: 0 }).components) {
       const j = b.toJSON();
-      assert.ok(j.emoji, `np button icon missing: ${j.custom_id}`);
-      assert.match(j.emoji.name, emojiRe, `np icon must be a real emoji: ${j.emoji.name}`);
-      assert.ok(!j.label, `np button should be icon-only: ${j.label}`);
+      assert.ok(j.label, `np button label missing: ${j.custom_id}`);
+      assert.ok(!j.emoji, `np button must not use an emoji icon: ${j.custom_id}`);
+      assert.ok(!emojiRe.test(j.label), `np label must be monochrome: ${j.label}`);
     }
     const { format } = require('../src/modules/publisher/formatter');
     const { liveButtons } = require('../src/modules/publisher/live');
