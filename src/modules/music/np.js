@@ -3,8 +3,8 @@
 // Updates every NP_UPDATE_SECS (min 5).
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder,
-  EmbedBuilder, MessageFlags, MediaGalleryBuilder, MediaGalleryItemBuilder, ModalBuilder,
-  SeparatorBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle,
+  EmbedBuilder, MessageFlags, ModalBuilder, SectionBuilder, SeparatorBuilder,
+  TextDisplayBuilder, ThumbnailBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { fmtMs, progressBar, parseSeekInput } = require('../../utils/music');
 const { logger } = require('../../utils/logger');
@@ -45,24 +45,26 @@ function buildEmbed(snap) {
   return e;
 }
 
-function iconButton(customId, emoji, style = ButtonStyle.Secondary) {
-  return new ButtonBuilder().setCustomId(customId).setEmoji(emoji).setStyle(style);
+// V1 used monochrome Unicode glyphs in text labels. Keep that look in V2:
+// real color emoji (🔀⏮️…) made the row noisy and the buttons look huge.
+function glyphButton(customId, glyph, style = ButtonStyle.Secondary) {
+  return new ButtonBuilder().setCustomId(customId).setLabel(glyph).setStyle(style);
 }
 
 function loopButton(mode) {
-  // Real emoji in setEmoji; text glyphs like ↻ are rejected by Discord.
-  // Icon + color carry the state: 🔁 grey = off, 🔁 blurple = queue, 🔂 green = track.
-  if (mode === 1) return iconButton('np:loop', '🔂', ButtonStyle.Success);
-  if (mode === 2) return iconButton('np:loop', '🔁', ButtonStyle.Primary);
-  return iconButton('np:loop', '🔁', ButtonStyle.Secondary);
+  // Same ↻ glyph as V1; the row color carries the state:
+  // grey = off, blurple = queue, green = track.
+  if (mode === 1) return glyphButton('np:loop', '↻', ButtonStyle.Success);
+  if (mode === 2) return glyphButton('np:loop', '↻', ButtonStyle.Primary);
+  return glyphButton('np:loop', '↻', ButtonStyle.Secondary);
 }
 
 function buildRow(snap) {
   return new ActionRowBuilder().addComponents(
-    iconButton('np:shuffle', '🔀'),
-    iconButton('np:prev', '⏮️'),
-    new ButtonBuilder().setCustomId('np:pause').setEmoji(snap.paused ? '▶️' : '⏸️').setStyle(ButtonStyle.Primary),
-    iconButton('np:next', '⏭️'),
+    glyphButton('np:shuffle', '⇄'),
+    glyphButton('np:prev', '◀◀'),
+    new ButtonBuilder().setCustomId('np:pause').setLabel(snap.paused ? '▶' : '❚❚').setStyle(ButtonStyle.Primary),
+    glyphButton('np:next', '▶▶'),
     loopButton(snap.repeatMode),
   );
 }
@@ -79,15 +81,15 @@ function buildSeekRow() {
     new ButtonBuilder().setCustomId('np:seek:-10').setLabel('-10s').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('np:seek:+10').setLabel('+10s').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('np:seek:+30').setLabel('+30s').setStyle(ButtonStyle.Secondary),
-    iconButton('np:seekmodal', '⏱️'),
+    glyphButton('np:seekmodal', '⏱'),
   );
 }
 
 // Third row: leave voice / peek at the queue without leaving Now Playing.
 function buildUtilityRow() {
   return new ActionRowBuilder().addComponents(
-    iconButton('np:stop', '⏹️', ButtonStyle.Danger),
-    iconButton('np:queue', '📜'),
+    glyphButton('np:stop', '■', ButtonStyle.Danger),
+    glyphButton('np:queue', '☰'),
   );
 }
 
@@ -98,34 +100,35 @@ function buildComponents(snap) {
   return rows;
 }
 
-// Components V2 layout: one Partners-style container with a full-width cover,
-// title/meta text, progress and the button rows nested inside the container.
-// Discord forbids mixing this with embeds/content, so callers pass components
-// plus MessageFlags.IsComponentsV2 only.
+// Components V2 shell around the V1 layout: a small right-side cover
+// (Section thumbnail), the old title/description/progress sizes, then the
+// controls. No full-width banner and no large empty spacers.
 function buildContainer(snap, { note = null } = {}) {
   const t = snap.track || {};
   const badge = sourceBadge(t.source);
   const linked = /^https?:\/\//i.test(t.url || '') ? `[${t.title || 'Unknown'}](${t.url})` : `**${t.title || 'Unknown'}**`;
   const heading = snap.radioLabel ? '📻 Live / Radio' : `Now Playing${badge ? ` • ${badge}` : ''}`;
-  const bodyLines = [`## ${heading}`];
+  const bodyLines = [`### ${heading}`];
   if (snap.radioLabel) bodyLines.push(`📻 **${String(snap.radioLabel).slice(0, 200)}**`);
   bodyLines.push(linked);
-  if (!snap.radioLabel && t.author) bodyLines.push(`-# ${String(t.author).slice(0, 300)}`);
+  if (!snap.radioLabel && t.author) bodyLines.push(String(t.author).slice(0, 300));
   const body = bodyLines.join('\n').slice(0, 3500);
+
   // No accent color: a colored strip makes the V2 card look boxed-in.
   const container = new ContainerBuilder();
-  // Partners-style: full-width cover on top, then title/tagline underneath.
-  // A small Section thumbnail made the card feel compressed.
+  // V1 had the cover as a small right-side thumbnail, not a huge banner.
   const cover = String(t.thumbnail || '').trim();
   if (/^https?:\/\//i.test(cover)) {
-    container.addMediaGalleryComponents(
-      new MediaGalleryBuilder().addItems(
-        new MediaGalleryItemBuilder().setURL(cover).setDescription(String(t.title || 'Cover').slice(0, 1024)),
-      ),
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+        .setThumbnailAccessory(
+          new ThumbnailBuilder().setURL(cover).setDescription(String(t.title || 'Cover').slice(0, 1024)),
+        ),
     );
+  } else {
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
   }
-  container.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
-  container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(2));
 
   const left = snap.durationMs > 0 ? fmtMs(snap.positionMs) : 'LIVE';
   const right = snap.durationMs > 0 ? fmtMs(snap.durationMs) : t.durationLabel || 'LIVE';
@@ -134,23 +137,20 @@ function buildContainer(snap, { note = null } = {}) {
   if ((snap.size ?? 0) > 0) meta.push(`📋 In queue: **${snap.size}**`);
   if (badge && snap.radioLabel) meta.push(`Source: ${badge}`);
   if (meta.length) lines.push(meta.join(' • '));
+  // V1 put the footer inside the embed, above the buttons; keep that order.
+  lines.push(note
+    ? `-# ${note} • ${config.botName}`
+    : (t.requesterTag ? `-# Requested by ${t.requesterTag}` : `-# ${MUSIC_FOOTER}`));
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join('\n').slice(0, 3900)));
 
-  if (note) {
-    container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(1));
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${note} • ${config.botName}`.slice(0, 2000)));
-  } else {
-    // Large empty separator = breathing room between progress and controls.
-    container.addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(2));
+  if (!note) {
+    // One thin gap, not the large empty separator that ballooned the card.
+    container.addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(1));
     const rows = buildComponents(snap);
     rows.forEach((row, i) => {
       if (i > 0) container.addSeparatorComponents(new SeparatorBuilder().setDivider(false).setSpacing(1));
       container.addActionRowComponents(row);
     });
-    container.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(1));
-    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
-      (t.requesterTag ? `-# Requested by ${t.requesterTag}` : `-# ${MUSIC_FOOTER}`).slice(0, 2000),
-    ));
   }
   return container;
 }
