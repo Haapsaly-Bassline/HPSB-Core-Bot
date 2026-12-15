@@ -543,17 +543,17 @@ describe('publisher sources: runSync through pipeline', () => {
     assert.ok(tw.title.includes('Late Stream'));
   });
 
-  it('buttons are monochrome unicode, no color emoji', () => {
-    // No emoji-presentation sequences in any button (labels or icon slots):
-    // pictographs (1F300-1FAFF) or VS16 forcers. Geometric/text glyphs
-    // (play/pause/skip/shuffle/loop/star) pass by design.
+  it('np buttons use emoji icons, publisher buttons stay monochrome', () => {
+    // NP transport controls are icon-only buttons: real emoji in the icon
+    // slot (Discord rejects text glyphs there). Publisher buttons keep the
+    // monochrome text style: pictographs and VS16 would render inconsistently.
     const emojiRe = /[\u{1F300}-\u{1FAFF}\uFE0F]/u;
     const { buildRow } = require('../src/modules/music/np');
     for (const b of buildRow({ paused: false, repeatMode: 0 }).components) {
       const j = b.toJSON();
-      // Labels only: setEmoji() rejects non-emoji glyphs (COMPONENT_INVALID_EMOJI).
-      assert.ok(!j.emoji, `np button must not use emoji slot: ${JSON.stringify(j.emoji)}`);
-      assert.ok(!emojiRe.test(j.label || ''), `np button label: ${j.label}`);
+      assert.ok(j.emoji, `np button icon missing: ${j.custom_id}`);
+      assert.match(j.emoji.name, emojiRe, `np icon must be a real emoji: ${j.emoji.name}`);
+      assert.ok(!j.label, `np button should be icon-only: ${j.label}`);
     }
     const { format } = require('../src/modules/publisher/formatter');
     const { liveButtons } = require('../src/modules/publisher/live');
