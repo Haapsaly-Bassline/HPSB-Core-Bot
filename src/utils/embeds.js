@@ -183,7 +183,7 @@ const SOURCE_BADGES = {
   applemusic: '🍎 Apple Music', tidal: '⬛ Tidal', qobuz: '🔵 Qobuz',
   yandex: '🟡 Yandex', vk: '🔷 VK', youtube: '🔴 YouTube',
   bandcamp: '💿 Bandcamp', vimeo: '🎬 Vimeo', twitch: '🟪 Twitch',
-  http: '🌐 HTTP', arbitrary: '🌐 Stream',
+  http: '🌐 HTTP', arbitrary: '🌐 Stream', file: '📄 File',
 };
 function sourceBadge(source) {
   return SOURCE_BADGES[String(source || '').toLowerCase()] || '';

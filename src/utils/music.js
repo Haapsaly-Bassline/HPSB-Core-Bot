@@ -22,10 +22,10 @@ function fmtMs(ms) {
 }
 
 function progressBar(currentMs, totalMs, len = 12) {
-  if (!totalMs || totalMs <= 0) return '▬'.repeat(len) + '🔘';
+  if (!totalMs || totalMs <= 0) return '▱'.repeat(len);
   const ratio = Math.min(Math.max(currentMs / totalMs, 0), 1);
-  const pos = Math.min(Math.round(ratio * len), len);
-  return '▬'.repeat(pos) + '🔘' + '▬'.repeat(Math.max(len - pos, 0));
+  const filled = Math.min(Math.round(ratio * len), len);
+  return '▰'.repeat(filled) + '▱'.repeat(len - filled);
 }
 
 // Parse /seek and the NP modal into an absolute position.

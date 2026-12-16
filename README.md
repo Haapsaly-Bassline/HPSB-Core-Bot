@@ -10,6 +10,7 @@ bot host only needs Node.js and network access to the node.
 | Command | What it does |
 | --- | --- |
 | `/play <query> [channel] [count]` | Search or play a URL: YouTube, SoundCloud (incl. `m.soundcloud.com` / `on.soundcloud.com` links), Bandcamp, direct mp3/stream, playlists. Bandcamp fan profiles queue purchases; SoundCloud profiles support tracks, albums, sets, likes and reposts (`count` = items, 1-25). SoundCloud playback/search requires the `soundy` plugin on the node |
+| `/playfile <file> [channel]` | Play an audio file attached to the command (mp3, m4a, aac, flac, wav, ogg, opus); the attachment URL is streamed through Lavalink's HTTP source |
 | `/join [channel]` | Move the bot to your voice channel / a specified one |
 | `/queue` | Current track + upcoming |
 | `/nowplaying` | Snapshot of the live Now Playing message |
@@ -20,20 +21,22 @@ bot host only needs Node.js and network access to the node.
 | `/ping` | Latency: WebSocket, API roundtrip and Lavalink node |
 | `/perms [channel]`, `/health`, `/version` | Diagnostics (Manage Server for `/health` and `/perms`) |
 
-The Now Playing message is a Components V2 card with the same compact cover
-and typography as the legacy embed: small right-side cover, live progress and
-Unicode glyph controls. Set `NP_COMPONENTS_V2=off` to fall back to the legacy
-embed layout. Buttons: shuffle (⇄), previous (◀◀), pause/resume (❚❚/▶), next
-(▶▶), loop (↻; grey off, blue queue, green track), stop (■) and queue view
-(☰), plus a seek row (−30s, −10s, +10s, +30s and an exact-time modal). Buttons
-work only for members in the same voice channel; live streams hide the seek
-row.
+The Now Playing message is a Components V2 card: small right-side cover, live
+progress and monochrome Unicode glyph controls. Buttons: shuffle (⤮), previous
+(◀◀), pause/resume (❚❚/▸), next (▶▶), loop (⇄ off, ↻¹ track, ↻ queue), then a
+seek row (−30s, −10s, stop ⏹, +10s, +30s) and a utility row with queue (☰),
+exact-time seek (⏱) and a static speaker glyph opening a volume modal. Live
+streams get a stop-only row and no seek controls. The meta line shows
+`In queue: N` and `Vol: N`. Buttons work only for members in the same voice
+channel. `NP_UPDATE_SECS` controls the refresh interval (default 10, minimum 1).
 
 ## Volume memory
 
 `/volume` is stored per guild in `data/music-volumes.json` (created on the first
 change, gitignored) and applied whenever a player is created, so the level
-survives bot and Lavalink restarts. Range 0-200, default 100.
+survives bot and Lavalink restarts. Range 0-200, default 100. The Now Playing
+static speaker button opens the same setting in a modal prefilled with the
+current level.
 
 ## Requirements
 
@@ -59,7 +62,6 @@ bot unsuppress itself). Send Messages + Embed Links in the text channel.
    - `LAVALINK_HOST`, `LAVALINK_PORT`, `LAVALINK_PASSWORD`,
      `LAVALINK_SECURE` (set `true` for wss/https)
    - optional: `BOT_NAME`, `MUSIC_DEFAULT_SEARCH_SOURCE`, `NP_UPDATE_SECS`,
-     `NP_COMPONENTS_V2` (default `on`; `off` = legacy embed),
      `LAVALINK_NODE_ID`, `LAVALINK_REQUEST_TIMEOUT_MS`
 2. `npm install`
 3. `npm run register` - registers guild slash commands
@@ -104,8 +106,9 @@ Logs go to the console and `data/bot.log`.
 - `src/events/` - `ready` (Lavalink init + retry), `interactionCreate`
   (commands + NP buttons), `voiceStateUpdate` (stage speaker re-request)
 - `src/modules/music/` - `engine-lavalink.js` (queue/voice), `service.js`
-  (single entry point), `resolvers.js` (query routing), `np.js` (V1/V2 live
-  Now Playing + seek UI), `tracks.js` (Bandcamp filtering), `stage.js` (stage
+  (single entry point), `resolvers.js` (query routing), `np.js` (Components V2
+  live Now Playing + seek/volume UI), `queue-view.js` (shared queue card),
+  `tracks.js` (Bandcamp filtering), `stage.js` (stage
   speaker), `bandcamp-fan.js` (fan collections), `soundcloud-profile.js`
   (profile tabs)
 - `src/utils/` - embeds (overlays), artwork (YouTube cover fallback), music

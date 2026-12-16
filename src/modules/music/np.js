@@ -1,9 +1,9 @@
 // Live Now Playing (like Notes): one message per guild, ticking
 // progress bar and buttons. Engine doesn't matter -- all via MusicService.
-// Updates every NP_UPDATE_SECS (min 5).
+// Updates every NP_UPDATE_SECS (min 1).
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder,
-  EmbedBuilder, MessageFlags, ModalBuilder, SectionBuilder, SeparatorBuilder,
+  MessageFlags, ModalBuilder, SectionBuilder, SeparatorBuilder,
   TextDisplayBuilder, ThumbnailBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { fmtMs, progressBar, parseSeekInput } = require('../../utils/music');
@@ -13,37 +13,12 @@ const music = require('./service');
 const { buildQueueEmbed } = require('./queue-view');
 
 const parsedUpdateSecs = Number(process.env.NP_UPDATE_SECS || 10);
-const UPDATE_SECS = Number.isFinite(parsedUpdateSecs) ? Math.max(5, parsedUpdateSecs) : 10;
-// Components V2 is the default Now Playing layout: one container with the
-// cover, progress and buttons. Set NP_COMPONENTS_V2=off for the legacy embed.
-function componentsV2Enabled(value) {
-  return !/^(0|off|false|no)$/i.test(String(value || 'on').trim());
-}
-const USE_COMPONENTS_V2 = componentsV2Enabled(process.env.NP_COMPONENTS_V2);
+const UPDATE_SECS = Number.isFinite(parsedUpdateSecs) ? Math.max(1, parsedUpdateSecs) : 10;
+// Components V2 only: one container with the cover, progress and buttons.
 const sessions = new Map(); // guildId -> { channelId, messageId, timer, lastSnap? }
 const trackGen = new Map(); // guildId -> generation counter (trackStart race guard)
 
-const { sourceBadge, COLORS, MUSIC_FOOTER } = require('../../utils/embeds');
-
-function buildEmbed(snap) {
-  const t = snap.track;
-  const badge = sourceBadge(t.source);
-  const linked = /^https?:\/\//i.test(t.url || '') ? `[${t.title}](${t.url})` : `**${t.title}**`;
-  const head = snap.radioLabel ? `📻 **${String(snap.radioLabel).slice(0, 200)}**\n` : '';
-  const e = new EmbedBuilder()
-    .setColor(snap.radioLabel || t.isLive ? COLORS.danger : COLORS.music)
-    .setTitle(snap.radioLabel ? '📻 Live / Radio' : `Now Playing${badge ? ` • ${badge}` : ''}`)
-    .setDescription(`${head}${linked}\n${snap.radioLabel || t.author || ''}`.slice(0, 3500))
-    .setTimestamp();
-  if (t.thumbnail) e.setThumbnail(t.thumbnail);
-  const left = snap.durationMs > 0 ? fmtMs(snap.positionMs) : 'LIVE';
-  const right = snap.durationMs > 0 ? fmtMs(snap.durationMs) : t.durationLabel || 'LIVE';
-  e.addFields({ name: '​', value: `\`${left}\` ${progressBar(snap.positionMs, snap.durationMs, 18)} \`${right}\`` });
-  if ((snap.size ?? 0) > 0) e.addFields({ name: '📋 In queue', value: String(snap.size), inline: true });
-  if (badge && snap.radioLabel) e.addFields({ name: 'Source', value: badge, inline: true });
-  e.setFooter({ text: t.requesterTag ? `Requested by ${t.requesterTag}` : MUSIC_FOOTER });
-  return e;
-}
+const { sourceBadge, MUSIC_FOOTER } = require('../../utils/embeds');
 
 // V1 used monochrome Unicode glyphs in text labels. Keep that look in V2:
 // real color emoji (🔀⏮️…) made the row noisy and the buttons look huge.
@@ -52,18 +27,18 @@ function glyphButton(customId, glyph, style = ButtonStyle.Secondary) {
 }
 
 function loopButton(mode) {
-  // Same ↻ glyph as V1; the row color carries the state:
-  // grey = off, blurple = queue, green = track.
-  if (mode === 1) return glyphButton('np:loop', '↻', ButtonStyle.Success);
+  // One glyph per mode (plus color): ⇄ grey = off, ↻¹ green = repeat track,
+  // ↻ blurple = repeat queue.
+  if (mode === 1) return glyphButton('np:loop', '↻¹', ButtonStyle.Success);
   if (mode === 2) return glyphButton('np:loop', '↻', ButtonStyle.Primary);
-  return glyphButton('np:loop', '↻', ButtonStyle.Secondary);
+  return glyphButton('np:loop', '⇄', ButtonStyle.Secondary);
 }
 
 function buildRow(snap) {
   return new ActionRowBuilder().addComponents(
-    glyphButton('np:shuffle', '⇄'),
+    glyphButton('np:shuffle', '⤮'),
     glyphButton('np:prev', '◀◀'),
-    new ButtonBuilder().setCustomId('np:pause').setLabel(snap.paused ? '▶' : '❚❚').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('np:pause').setLabel(snap.paused ? '▸' : '❚❚').setStyle(ButtonStyle.Primary),
     glyphButton('np:next', '▶▶'),
     loopButton(snap.repeatMode),
   );
@@ -73,43 +48,64 @@ function isLive(snap) {
   return !!snap?.track?.isLive || !(snap?.durationMs > 0);
 }
 
-// Second row: quick seek offsets + modal for an exact position.
-// Hidden for live streams -- Lavalink cannot seek them.
+// Second row: quick seek offsets around the stop button (⏹) in the
+// center. Hidden for live streams -- Lavalink cannot seek them; live gets
+// a stop-only row instead.
 function buildSeekRow() {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('np:seek:-30').setLabel('-30s').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('np:seek:-10').setLabel('-10s').setStyle(ButtonStyle.Secondary),
+    glyphButton('np:stop', '⏹', ButtonStyle.Danger),
     new ButtonBuilder().setCustomId('np:seek:+10').setLabel('+10s').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('np:seek:+30').setLabel('+30s').setStyle(ButtonStyle.Secondary),
-    glyphButton('np:seekmodal', '⏱'),
   );
 }
 
-// Third row: leave voice / peek at the queue without leaving Now Playing.
-function buildUtilityRow() {
+function buildStopRow() {
   return new ActionRowBuilder().addComponents(
-    glyphButton('np:stop', '■', ButtonStyle.Danger),
-    glyphButton('np:queue', '☰'),
+    glyphButton('np:stop', '⏹', ButtonStyle.Danger),
   );
+}
+
+// Third row: peek at the queue / exact-seek modal / volume, all without
+// leaving the Now Playing message. Exact seek is hidden for live streams.
+// Volume is one static speaker glyph (text presentation, monochrome);
+// the exact level lives in the modal field, prefilled on open.
+function buildUtilityRow(snap) {
+  const buttons = [glyphButton('np:queue', '☰')];
+  if (!isLive(snap)) buttons.push(glyphButton('np:seekmodal', '⏱'));
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId('np:volume')
+      .setLabel('\u{1F50A}\uFE0E')
+      .setStyle(ButtonStyle.Secondary),
+  );
+  return new ActionRowBuilder().addComponents(...buttons);
 }
 
 function buildComponents(snap) {
-  const rows = [buildRow(snap)];
-  if (!isLive(snap)) rows.push(buildSeekRow());
-  rows.push(buildUtilityRow());
+  const rows = [buildRow(snap), isLive(snap) ? buildStopRow() : buildSeekRow()];
+  rows.push(buildUtilityRow(snap));
   return rows;
 }
 
 // Components V2 shell around the V1 layout: a small right-side cover
 // (Section thumbnail), the old title/description/progress sizes, then the
 // controls. No full-width banner and no large empty spacers.
+// The NP card shows the plain source name: the colored circle prefix from
+// sourceBadge() ('🔴 YouTube') looks out of place here. The emoji badges
+// stay in the regular music embeds.
+function plainBadge(source) {
+  return sourceBadge(source).replace(/^\S+\s+/, '');
+}
+
 function buildContainer(snap, { note = null } = {}) {
   const t = snap.track || {};
-  const badge = sourceBadge(t.source);
+  const badge = plainBadge(t.source);
   const linked = /^https?:\/\//i.test(t.url || '') ? `[${t.title || 'Unknown'}](${t.url})` : `**${t.title || 'Unknown'}**`;
-  const heading = snap.radioLabel ? '📻 Live / Radio' : `Now Playing${badge ? ` • ${badge}` : ''}`;
+  const heading = `${snap.radioLabel ? 'Live / Radio' : `Now Playing${badge ? ` • ${badge}` : ''}`}${snap.paused ? ' • Paused' : ''}`;
   const bodyLines = [`### ${heading}`];
-  if (snap.radioLabel) bodyLines.push(`📻 **${String(snap.radioLabel).slice(0, 200)}**`);
+  if (snap.radioLabel) bodyLines.push(`**${String(snap.radioLabel).slice(0, 200)}**`);
   bodyLines.push(linked);
   if (!snap.radioLabel && t.author) bodyLines.push(String(t.author).slice(0, 300));
   const body = bodyLines.join('\n').slice(0, 3500);
@@ -123,7 +119,7 @@ function buildContainer(snap, { note = null } = {}) {
       new SectionBuilder()
         .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
         .setThumbnailAccessory(
-          new ThumbnailBuilder().setURL(cover).setDescription(String(t.title || 'Cover').slice(0, 1024)),
+          new ThumbnailBuilder().setURL(cover),
         ),
     );
   } else {
@@ -132,9 +128,14 @@ function buildContainer(snap, { note = null } = {}) {
 
   const left = snap.durationMs > 0 ? fmtMs(snap.positionMs) : 'LIVE';
   const right = snap.durationMs > 0 ? fmtMs(snap.durationMs) : t.durationLabel || 'LIVE';
-  const lines = [`\`${left}\` ${progressBar(snap.positionMs, snap.durationMs, 18)} \`${right}\``];
+  const lines = [
+    snap.durationMs > 0
+      ? `\`${left}\` ${progressBar(snap.positionMs, snap.durationMs, 18)} \`${right}\``
+      : '● LIVE',
+  ];
   const meta = [];
-  if ((snap.size ?? 0) > 0) meta.push(`📋 In queue: **${snap.size}**`);
+  if ((snap.size ?? 0) > 0) meta.push(`In queue: **${snap.size}**`);
+  if (snap.volume != null) meta.push(`Vol: ${snap.volume}`);
   if (badge && snap.radioLabel) meta.push(`Source: ${badge}`);
   if (meta.length) lines.push(meta.join(' • '));
   // V1 put the footer inside the embed, above the buttons; keep that order.
@@ -172,6 +173,27 @@ function seekModal() {
     );
 }
 
+function volumeModal(volume) {
+  const n = Number(volume);
+  const current = Number.isFinite(n) ? Math.max(0, Math.min(200, Math.round(n))) : 100;
+  return new ModalBuilder()
+    .setCustomId('np:volmodal')
+    .setTitle('Volume')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('volume')
+          .setLabel('Volume (0–200)')
+          .setValue(String(current))
+          .setPlaceholder('100')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMinLength(1)
+          .setMaxLength(3),
+      ),
+    );
+}
+
 function stopTimer(guildId) {
   const s = sessions.get(guildId);
   if (s?.timer) clearInterval(s.timer);
@@ -192,11 +214,7 @@ async function render(client, guildId) {
     const msg = await ch.messages.fetch(s.messageId).catch(() => null);
     if (!msg) { stopTimer(guildId); sessions.delete(guildId); return false; }
     s.lastSnap = snap;
-    if (USE_COMPONENTS_V2) {
-      await msg.edit({ components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 });
-    } else {
-      await msg.edit({ embeds: [buildEmbed(snap)], components: buildComponents(snap) });
-    }
+    await msg.edit({ components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 });
     return true;
   } catch {
     stopTimer(guildId);
@@ -221,19 +239,13 @@ async function trackStart(client, guildId, channel) {
       const ch = await client.channels.fetch(prev.channelId).catch(() => null);
       const msg = ch?.isTextBased?.() ? await ch.messages.fetch(prev.messageId).catch(() => null) : null;
       if (msg && trackGen.get(guildId) === gen) {
-        if (USE_COMPONENTS_V2) {
-          if (prev.lastSnap) {
-            await msg.edit({
-              components: [buildContainer(prev.lastSnap, { note: 'Played' })],
-              flags: MessageFlags.IsComponentsV2,
-            }).catch(() => {});
-          } else {
-            await msg.edit({ components: [] }).catch(() => {});
-          }
+        if (prev.lastSnap) {
+          await msg.edit({
+            components: [buildContainer(prev.lastSnap, { note: 'Played' })],
+            flags: MessageFlags.IsComponentsV2,
+          }).catch(() => {});
         } else {
-          const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
-          e.setFooter({ text: `Played • ${config.botName}` });
-          await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+          await msg.edit({ components: [] }).catch(() => {});
         }
       }
     } catch {}
@@ -244,9 +256,7 @@ async function trackStart(client, guildId, channel) {
   try { snap = music.npSnapshot(client, guildId); } catch { snap = null; }
   if (!snap) return;
   try {
-    const payload = USE_COMPONENTS_V2
-      ? { components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 }
-      : { embeds: [buildEmbed(snap)], components: buildComponents(snap) };
+    const payload = { components: [buildContainer(snap)], flags: MessageFlags.IsComponentsV2 };
     const msg = await channel.send(payload);
     if (trackGen.get(guildId) !== gen) {
       // Superseded while sending -- remove our orphan, keep the winner's session.
@@ -271,19 +281,13 @@ async function finalize(client, guildId, note) {
     stopTimer(guildId);
     sessions.delete(guildId);
     if (msg) {
-      if (USE_COMPONENTS_V2) {
-        if (s.lastSnap) {
-          await msg.edit({
-            components: [buildContainer(s.lastSnap, { note: note || 'Stopped' })],
-            flags: MessageFlags.IsComponentsV2,
-          }).catch(() => {});
-        } else {
-          await msg.edit({ components: [] }).catch(() => {});
-        }
+      if (s.lastSnap) {
+        await msg.edit({
+          components: [buildContainer(s.lastSnap, { note: note || 'Stopped' })],
+          flags: MessageFlags.IsComponentsV2,
+        }).catch(() => {});
       } else {
-        const e = EmbedBuilder.from(msg.embeds[0] || new EmbedBuilder().setTitle('Now Playing'));
-        e.setFooter({ text: `${note || 'Stopped'} • ${config.botName}` });
-        await msg.edit({ embeds: [e], components: [] }).catch(() => {});
+        await msg.edit({ components: [] }).catch(() => {});
       }
     }
   } catch {}
@@ -297,7 +301,7 @@ function sameVoice(interaction, client) {
 }
 
 async function voiceError(interaction) {
-  await interaction.reply({ content: '❌ Join the same voice channel the bot is playing in.', flags: MessageFlags.Ephemeral }).catch(() => {});
+  await interaction.reply({ content: 'Join the same voice channel the bot is playing in.', flags: MessageFlags.Ephemeral }).catch(() => {});
 }
 
 // Buttons. Only for those in the same voice channel as the bot.
@@ -306,7 +310,7 @@ async function handleButton(interaction, client) {
   let snap = null;
   try { snap = music.npSnapshot(client, guildId); } catch { snap = null; }
   if (!snap) {
-    await interaction.reply({ content: '❌ Nothing is playing.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ content: 'Nothing is playing.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
   if (!sameVoice(interaction, client)) { await voiceError(interaction); return true; }
@@ -315,15 +319,19 @@ async function handleButton(interaction, client) {
     const v = music.queueView(client, guildId);
     const embed = buildQueueEmbed(v, interaction.channel?.url);
     if (!embed) {
-      await interaction.reply({ content: '📭 Queue is empty.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.reply({ content: 'Queue is empty.', flags: MessageFlags.Ephemeral }).catch(() => {});
       return true;
     }
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
+  if (id === 'np:volume') {
+    await interaction.showModal(volumeModal(snap.volume)).catch(() => {});
+    return true;
+  }
   if (id === 'np:seekmodal') {
     if (isLive(snap)) {
-      await interaction.reply({ content: '❌ Live streams cannot be seeked.', flags: MessageFlags.Ephemeral }).catch(() => {});
+      await interaction.reply({ content: 'Live streams cannot be seeked.', flags: MessageFlags.Ephemeral }).catch(() => {});
       return true;
     }
     await interaction.showModal(seekModal()).catch(() => {});
@@ -365,12 +373,12 @@ async function handleSeekModal(interaction, client) {
   let snap = null;
   try { snap = music.npSnapshot(client, guildId); } catch { snap = null; }
   if (!snap) {
-    await interaction.reply({ content: '❌ Nothing is playing.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ content: 'Nothing is playing.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
   if (!sameVoice(interaction, client)) { await voiceError(interaction); return true; }
   if (isLive(snap)) {
-    await interaction.reply({ content: '❌ Live streams cannot be seeked.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ content: 'Live streams cannot be seeked.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
   const parsed = parseSeekInput(interaction.fields.getTextInputValue('time'), {
@@ -378,16 +386,47 @@ async function handleSeekModal(interaction, client) {
     durationMs: snap.durationMs,
   });
   if (!parsed) {
-    await interaction.reply({ content: '❌ Format: `1:30`, `90`, or an offset like `+30` / `-15`.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ content: 'Format: `1:30`, `90`, or an offset like `+30` / `-15`.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
   if (!(await music.seek(client, guildId, parsed.ms))) {
-    await interaction.reply({ content: '❌ Seeking is not supported for this source.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    await interaction.reply({ content: 'Seeking is not supported for this source.', flags: MessageFlags.Ephemeral }).catch(() => {});
     return true;
   }
-  await interaction.reply({ content: `⏩ Seeked to \`${fmtMs(parsed.ms)}\`.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  await interaction.reply({ content: `Seeked to \`${fmtMs(parsed.ms)}\`.`, flags: MessageFlags.Ephemeral }).catch(() => {});
   await render(client, guildId);
   return true;
 }
 
-module.exports = { trackStart, render, finalize, handleButton, handleSeekModal, buildEmbed, buildRow, buildComponents, buildContainer, componentsV2Enabled };
+// Volume modal submitted from the NP volume-glyph button. The field is
+// prefilled with the player's current volume (exact number shown there;
+// the button itself carries one static speaker glyph).
+async function handleVolumeModal(interaction, client) {
+  const guildId = interaction.guildId;
+  let snap = null;
+  try { snap = music.npSnapshot(client, guildId); } catch { snap = null; }
+  if (!snap) {
+    await interaction.reply({ content: 'Nothing is playing.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (!sameVoice(interaction, client)) { await voiceError(interaction); return true; }
+  const raw = String(interaction.fields.getTextInputValue('volume') || '').trim();
+  if (!/^\d{1,3}$/.test(raw)) {
+    await interaction.reply({ content: 'Volume must be a whole number from 0 to 200.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  const level = Number(raw);
+  if (level < 0 || level > 200) {
+    await interaction.reply({ content: 'Volume must be a whole number from 0 to 200.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  if (!(await music.volume(client, guildId, level))) {
+    await interaction.reply({ content: 'Could not change the volume right now.', flags: MessageFlags.Ephemeral }).catch(() => {});
+    return true;
+  }
+  await interaction.reply({ content: `Volume set to **${level}%**.`, flags: MessageFlags.Ephemeral }).catch(() => {});
+  await render(client, guildId);
+  return true;
+}
+
+module.exports = { trackStart, render, finalize, handleButton, handleSeekModal, handleVolumeModal, buildRow, buildComponents, buildContainer, volumeModal };
