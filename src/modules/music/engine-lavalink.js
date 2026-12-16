@@ -263,7 +263,7 @@ class LavalinkEngine {
       if (wasIdle) await player.play().catch(() => {});
       return { track: viewOf(playable[0], requester), queue: player.queue, playlist: { title: res.playlist?.name || res.playlist?.title, count: playable.length }, position };
     }
-    const track = playable[0];
+    const track = applyTrackDisplay(playable[0], metadata.display);
     await player.queue.add(track);
     if (wasIdle) await player.play().catch(() => {});
     return { track: viewOf(track, requester), queue: player.queue, playlist: null, position };
@@ -402,7 +402,7 @@ class LavalinkEngine {
     if (!p || !p.queue?.current) return null;
     const data = this.playerData(p);
     const cur = infoMs(p.queue.current);
-    if (data.radioLabel) cur.title = `📻 ${data.radioLabel}`;
+    if (data.radioLabel) cur.title = String(data.radioLabel);
     cur.requesterTag = data.requesterTag || null;
     const upcoming = p.queue.tracks.slice(0, 15).map((t, i) => ({ n: i + 1, ...infoMs(t) }));
     const pos = p.position ?? 0;
@@ -411,6 +411,7 @@ class LavalinkEngine {
     return {
       current: cur, upcoming, size: p.queue.tracks.length, totalMs,
       repeatMode: LOOP_BACK[p.repeatMode] ?? 0, paused: !!p.paused,
+      volume: Math.max(0, Math.min(200, Math.round(Number(p.volume ?? getSavedVolume(guildId))))),
     };
   }
 
@@ -421,7 +422,7 @@ class LavalinkEngine {
     return {
       track: v.current, positionMs: this.getPlayer(guildId)?.position ?? 0,
       durationMs: v.current.durationMs, repeatMode: v.repeatMode,
-      paused: v.paused, size: v.size, radioLabel: data.radioLabel || null,
+      paused: v.paused, size: v.size, volume: v.volume, radioLabel: data.radioLabel || null,
     };
   }
 
@@ -476,6 +477,16 @@ function infoMs(t) {
     requesterTag: null, isLive: !!info.isStream || ms <= 0,
     source: normSource(info.sourceName || info.source || t?.source || ''),
   };
+}
+
+// Attachment uploads come back from Lavalink's HTTP source as "Unknown title"
+// / "Unknown artist". Override the display fields before queueing so the NP
+// card and /queue show the uploaded file name instead.
+function applyTrackDisplay(track, display) {
+  if (!track?.info || !display) return track;
+  if (display.title) track.info.title = String(display.title).slice(0, 200);
+  if (display.author) track.info.author = String(display.author).slice(0, 200);
+  return track;
 }
 
 // source for player.search: derive from query itself (prefix/domain),

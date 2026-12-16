@@ -15,7 +15,7 @@ function buildQueueEmbed(v, channelUrl = '') {
   if (!v) return null;
   const list = (v.upcoming || []).map((t) => {
     const title = linkedTitle(t.title, t.url, channelUrl);
-    return `\`${t.n}.\` ${title} - ${t.author || ''} \`${t.durationLabel || ''}\``;
+    return `${String(t.n).padStart(2, '0')} ▸ ${title} - ${t.author || ''} \`${t.durationLabel || ''}\``;
   });
   return new EmbedBuilder()
     .setColor(0x7c3aed)

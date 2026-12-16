@@ -1,7 +1,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { addedTrackEmbed, playlistAddedEmbed, liveAddedEmbed, fanCollectionEmbed, sourceBadge } = require('../src/utils/embeds');
-const { buildEmbed } = require('../src/modules/music/np');
+const { buildContainer } = require('../src/modules/music/np');
 
 const track = { title: 'T', url: 'https://x.test/t', author: 'A', thumbnail: '', durationMs: 200000, durationLabel: '3:20', requesterTag: 'u#1', isLive: false, source: 'soundcloud' };
 
@@ -9,6 +9,7 @@ describe('embeds', () => {
   it('sourceBadge maps known sources, empty otherwise', () => {
     assert.equal(sourceBadge('soundcloud'), '🟠 SoundCloud');
     assert.equal(sourceBadge('YOUTUBE'), '🔴 YouTube');
+    assert.equal(sourceBadge('file'), '📄 File');
     assert.equal(sourceBadge('nope'), '');
     assert.equal(sourceBadge(''), '');
   });
@@ -22,12 +23,13 @@ describe('embeds', () => {
     assert.ok(j.title.includes('Playlist added'));
     assert.ok(j.description.includes('**25**'));
   });
-  it('playlist and now playing embeds show the first track cover', () => {
+  it('playlist embed and now playing V2 card show the first track cover', () => {
     const cover = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
     const first = { ...track, source: 'youtube', thumbnail: cover };
     assert.equal(playlistAddedEmbed({ title: 'Pl', count: 2, first }, 'u#1').toJSON().thumbnail.url, cover);
     const snap = { track: first, positionMs: 0, durationMs: 200000, repeatMode: 0, paused: false, size: 1, radioLabel: null };
-    assert.equal(buildEmbed(snap).toJSON().thumbnail.url, cover);
+    const section = buildContainer(snap).toJSON().components.find((c) => c.type === 9);
+    assert.equal(section.accessory.media.url, cover);
   });
   it('live embed is valid', () => {
     const j = liveAddedEmbed({ label: 'Radio', url: 'https://x/y.mp3', source: 'http' }, 'u#1').toJSON();
@@ -39,12 +41,15 @@ describe('embeds', () => {
     assert.ok(j.title.includes('Fan collection'));
     assert.equal(j.url, 'https://bandcamp.com/f');
   });
-  it('np embed handles track and radio snapshots', () => {
+  it('np V2 card handles track and radio snapshots', () => {
     const snap = { track, positionMs: 5000, durationMs: 200000, repeatMode: 0, paused: false, size: 3, radioLabel: null };
-    const j = buildEmbed(snap).toJSON();
-    assert.ok(j.title.includes('Now Playing') && j.title.includes('SoundCloud'));
-    assert.equal(j.fields.length, 2);
-    const r = buildEmbed({ ...snap, radioLabel: 'HPSB', track: { ...track, isLive: true, durationMs: 0 } }).toJSON();
-    assert.ok(r.title.includes('Radio'));
+    const j = buildContainer(snap).toJSON();
+    assert.equal(j.type, 17); // container
+    const text = JSON.stringify(j);
+    assert.ok(text.includes('Now Playing') && text.includes('SoundCloud'));
+    assert.ok(text.includes('In queue'));
+    const r = buildContainer({ ...snap, radioLabel: 'HPSB', track: { ...track, isLive: true, durationMs: 0 } }).toJSON();
+    const rText = JSON.stringify(r);
+    assert.ok(rText.includes('Live / Radio') && rText.includes('HPSB'));
   });
 });

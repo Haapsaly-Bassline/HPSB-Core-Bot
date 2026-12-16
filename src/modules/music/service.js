@@ -45,7 +45,7 @@ function viewOf(item) {
   };
 }
 
-async function play(client, voiceChannel, query, { requester, textChannel, radioLabel } = {}) {
+async function play(client, voiceChannel, query, { requester, textChannel, radioLabel, display } = {}) {
   const engine = eng(client);
   if (!engine) throw new Error('Music engine is not initialized yet (bot still starting) -- try again in a few seconds');
   needNode(engine);
@@ -62,7 +62,7 @@ async function play(client, voiceChannel, query, { requester, textChannel, radio
   } catch {}
   const result = await engine.play(voiceChannel, q.query, {
     requester,
-    metadata: { channel: textChannel, radioLabel: radioLabel || null },
+    metadata: { channel: textChannel, radioLabel: radioLabel || null, display },
     engine: q.engine,
   });
 
@@ -76,7 +76,7 @@ async function play(client, voiceChannel, query, { requester, textChannel, radio
       count: Number(result.playlist.count || 0),
     } : null,
     // 0 = playing now, N = position in upcoming (1-based, like /queue)
-    position: !result?.position ? '▶ playing now' : `#${result.position} in queue`,
+    position: !result?.position ? '▸ playing now' : `#${result.position} in queue`,
     nextTitle,
     waitMs: etaMs,
   };

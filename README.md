@@ -140,15 +140,20 @@ progress edits during long restores:
 ## Features
 
 - **Music (Lavalink-only):** `/play` (text / links / playlists / direct mp3 /
-  Bandcamp fan profile + `count`; no separate fan command), `/radio`, `/queue`,
+  Bandcamp fan profile + `count`; no separate fan command), `/playfile <file>`
+  (play an audio attachment), `/radio`, `/queue`,
   `/nowplaying` (live ticking Components V2 card with the compact V1 cover and
-  layout, Unicode glyph controls, plus stop/queue; `NP_COMPONENTS_V2=off`
-  restores the legacy embed), `/skip [count]`, `/prev`,
+  layout, monochrome glyph controls, volume-glyph button opening a modal
+  prefilled with the current level, plus stop/queue; refresh interval is
+  `NP_UPDATE_SECS`, minimum 1s),
+  `/skip [count]`, `/prev`,
   `/join`, `/loop`, `/shuffle`, `/remove`, `/move`, `/seek`, `/volume`, `/clear`,
   `/pause` (toggle), `/stop`, `/onair`. Sources: YouTube, SoundCloud (mobile
   `m.soundcloud.com` / short `on.soundcloud.com` links and profile tabs: tracks,
   albums, sets, likes, reposts), Bandcamp, HTTP radio/files. `/volume` is saved
-  per guild in `data/store.json` and restored when the player is recreated.
+  per guild in `data/store.json` and restored when the player is recreated; the
+  Now Playing volume button (one static speaker glyph) opens the same control
+  prefilled with the current level.
   Text search uses `MUSIC_DEFAULT_SEARCH_SOURCE` (default `youtube`); URLs are
   routed by domain. Spotify is OFF (no Premium on the app). Stage auto-speaker
   included. YouTube playlist entries without artwork get a JPEG cover derived
@@ -224,7 +229,7 @@ progress edits during long restores:
 
 ## Project layout
 
-- `src/commands/` - slash commands (43): music, moderation, publisher (`sync`,
+- `src/commands/` - slash commands (44): music, moderation, publisher (`sync`,
   `publisher`, `modules`, `publish`, `partner-post`, `honeypot`, `counters`),
   info.
 - `src/events/` - `ready` (Module Manager boot), `interactionCreate` (commands,
@@ -235,7 +240,8 @@ progress edits during long restores:
   `source-state` (source overrides), `sources/` (fetch/normalize per platform,
   `channel-scan` for missing-mode).
 - `src/modules/music/` - `engine-lavalink.js`, `service.js` (single entry),
-  `resolvers.js`, `np.js` (V1/V2 Now Playing), `tracks.js` (Bandcamp filter),
+  `resolvers.js`, `np.js` (Components V2 Now Playing), `queue-view.js` (shared queue
+  card), `tracks.js` (Bandcamp filter),
   `stage.js`, `bandcamp-fan.js` (provider used by `/play`),
   `soundcloud-profile.js` (profile tabs).
 - `src/modules/` - `honeypot`, `modcall`, `stats`, `private`.

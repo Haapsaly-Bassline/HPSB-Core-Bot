@@ -17,12 +17,16 @@ describe('music utils', () => {
     assert.equal(fmtMs(90000), '1:30');
     assert.equal(fmtMs(3729000), '1:02:09');
   });
-  it('progressBar never NaNs and clamps', () => {
+  it('progressBar renders ▰/▱ cells, never NaNs and clamps', () => {
     const live = progressBar(0, 0, 10);
     assert.ok(!/NaN/.test(live));
+    assert.equal(live, '▱'.repeat(10));
     const mid = progressBar(50, 100, 10);
-    assert.equal(mid.length, 12); // 10 cells + 2-unit emoji
+    assert.equal(mid, '▰▰▰▰▰▱▱▱▱▱');
+    assert.equal(mid.length, 10);
+    assert.equal(progressBar(1, 3, 15), '▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱');
     assert.equal(progressBar(999, 100, 10), progressBar(100, 100, 10));
+    assert.equal(progressBar(100, 100, 10), '▰'.repeat(10));
   });
   it('parseSeekInput handles absolute and relative positions', () => {
     assert.deepEqual(parseSeekInput('1:30'), { ms: 90000, relative: false });

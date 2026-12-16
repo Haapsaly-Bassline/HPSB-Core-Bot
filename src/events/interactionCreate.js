@@ -24,6 +24,12 @@ module.exports = {
         const handled = await np.handleSeekModal(interaction, client);
         if (handled) return;
       }
+      // Live Now Playing volume modal submit
+      if (interaction.isModalSubmit() && interaction.customId === 'np:volmodal') {
+        const np = require('../modules/music/np');
+        const handled = await np.handleVolumeModal(interaction, client);
+        if (handled) return;
+      }
       // Partner post modal -> dedicated handler on the command module.
       // handleModal returns true when fully handled (never false/undefined).
       if (interaction.isModalSubmit() && interaction.customId === 'partner-post:modal') {

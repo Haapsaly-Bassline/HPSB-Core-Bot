@@ -6,8 +6,11 @@ module.exports = {
   async execute(interaction, client) {
     const snap = music.npSnapshot(client, interaction.guildId);
     if (!snap) { await interaction.reply({ content: '❌ Nothing is playing.', flags: MessageFlags.Ephemeral }); return; }
-    // Same overlay as live Now Playing (no buttons -- this is a static snapshot)
-    const { buildEmbed } = require('../modules/music/np');
-    await interaction.reply({ embeds: [buildEmbed(snap)] });
+    // Same Components V2 card as live Now Playing, but static: note mode drops the buttons.
+    const { buildContainer } = require('../modules/music/np');
+    await interaction.reply({
+      components: [buildContainer(snap, { note: 'Snapshot' })],
+      flags: MessageFlags.IsComponentsV2,
+    });
   },
 };
