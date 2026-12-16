@@ -1,7 +1,24 @@
 # AGENTS.md — HPSB Core Bot
 
 Instructions for any agent working in this repo. Read this before editing.
-Last updated: 2026-12-15 (reflects the NP/UX rework landing that day).
+Last updated: 2026-12-16 (NP/UX rework + `/playfile` landed; added the
+"keep this file current" rule).
+
+## Keeping this file current (required)
+
+At the end of every large piece of work — new command, UX rework, refactor,
+store schema change, dependency bump — update this file **in the same
+commit**, before handing off:
+
+1. Bump "Last updated" (date + one short phrase on what landed).
+2. Rewrite the affected section (architecture, music specifics, conventions,
+   known gaps) so it describes the code as it is now, not the plan.
+3. Delete claims that no longer hold (removed env switches, old glyphs,
+   finished gaps) instead of appending a contradicting paragraph.
+4. Anything still unverified or waiting on `npm run register` + restart goes
+   to Known gaps or the handoff note, never presented as done.
+
+Stale instructions are worse than none: the next agent trusts this file first.
 
 ## What this is
 
